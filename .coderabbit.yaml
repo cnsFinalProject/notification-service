@@ -1,0 +1,35 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: ko-KR
+tone_instructions: "notification-service의 변경에서 문제가 발생하는 조건, 관련 근거와 수정 후 확인 방법을 한국어로 간결하게 제시한다."
+reviews:
+  profile: chill
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  auto_review:
+    enabled: true
+    drafts: false
+    base_branches:
+      - "^develop$"
+      - "^main$"
+  path_instructions:
+    - path: "**/*.{java,kt}"
+      instructions: >-
+        업무 이벤트 재전달 시 안정적인 이벤트 ID로 중복을 처리하고, 처리 기록과 관련 알림 상태를 일관되게 저장하는지 확인한다. 지연 이벤트로 최신 상태가 되돌아가거나 다른 회원에게 알림이 전달되는지 본다.
+        계약 변경 이벤트를 같은 브로커 소비 그룹에서 받고 인메모리 Pub/Sub으로 인스턴스 간 변경 신호를 공유하는 설계를 확인한다. 알림 서버는 자기에게 연결된 대상 소켓에 신호를 전달하고, 최신 계약 데이터는 앱이 ContractService에서 조회하는 경계를 유지하는지 본다.
+        다른 서비스의 DB 직접 접근, 합의되지 않은 API·이벤트 변경, 실제 개인정보나 비밀값이 테스트와 로그에 남는 경로를 확인한다.
+    - path: "**/*.{yml,yaml,properties}"
+      instructions: >-
+        브로커 소비 그룹과 Pub/Sub 구독 복구 설정을 확인한다. 소켓이 살아 있어도 구독만 끊길 수 있는 경우와 기기 푸시 토큰의 비밀정보 처리를 점검한다.
+    - path: "**/*.md"
+      instructions: >-
+        서비스 경계, 요구사항과 API·이벤트 초안, 실행 절차가 저장소의 실제 상태와 일치하는지 확인한다.
+        팀에서 확정하지 않은 경로·필드·상태 코드·이벤트·WBS 번호와 검증하지 않은 결과를 확정으로 표시하는지 검토한다.
+knowledge_base:
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - "AGENTS.md"
+      - "docs/project-context.md"
+      - "docs/architecture/overview.md"
+      - "docs/api/README.md"
