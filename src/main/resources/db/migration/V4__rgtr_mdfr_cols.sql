@@ -7,27 +7,27 @@
 ALTER TABLE tb_istr_tkn_m
   ADD COLUMN frst_rgtr_id VARCHAR(50) NOT NULL DEFAULT 'SVC:notification-service' COMMENT '최초등록자아이디' AFTER ssn_id,
   ADD COLUMN last_mdfr_id VARCHAR(50) NOT NULL DEFAULT 'SVC:notification-service' COMMENT '최종수정자아이디' AFTER crt_dt,
-  ADD CONSTRAINT ck_istr_tkn_rgtr CHECK (frst_rgtr_id REGEXP '(?-i)^(MBR:[1-9][0-9]*|OPTR:[1-9][0-9]*|SVC:[a-z]+(-[a-z]+)*-service)$' AND last_mdfr_id REGEXP '(?-i)^(MBR:[1-9][0-9]*|OPTR:[1-9][0-9]*|SVC:[a-z]+(-[a-z]+)*-service)$');
+  ADD CONSTRAINT ck_istr_tkn_rgtr CHECK (frst_rgtr_id REGEXP '(?-i)^(MBR:[1-9][0-9]*|OPTR:[1-9][0-9]*|SVC:[a-z]+(-[a-z]+)*-service)\\z' AND last_mdfr_id REGEXP '(?-i)^(MBR:[1-9][0-9]*|OPTR:[1-9][0-9]*|SVC:[a-z]+(-[a-z]+)*-service)\\z');
 
 ALTER TABLE tb_noti_l
   ADD COLUMN frst_rgtr_id VARCHAR(50) NOT NULL DEFAULT 'SVC:notification-service' COMMENT '최초등록자아이디' AFTER prsl_dt,
   ADD COLUMN last_mdfr_id VARCHAR(50) NOT NULL DEFAULT 'SVC:notification-service' COMMENT '최종수정자아이디' AFTER crt_dt,
-  ADD CONSTRAINT ck_noti_rgtr CHECK (frst_rgtr_id REGEXP '(?-i)^(MBR:[1-9][0-9]*|OPTR:[1-9][0-9]*|SVC:[a-z]+(-[a-z]+)*-service)$' AND last_mdfr_id REGEXP '(?-i)^(MBR:[1-9][0-9]*|OPTR:[1-9][0-9]*|SVC:[a-z]+(-[a-z]+)*-service)$');
+  ADD CONSTRAINT ck_noti_rgtr CHECK (frst_rgtr_id REGEXP '(?-i)^(MBR:[1-9][0-9]*|OPTR:[1-9][0-9]*|SVC:[a-z]+(-[a-z]+)*-service)\\z' AND last_mdfr_id REGEXP '(?-i)^(MBR:[1-9][0-9]*|OPTR:[1-9][0-9]*|SVC:[a-z]+(-[a-z]+)*-service)\\z');
 
 ALTER TABLE tb_noti_stng_m
   ADD COLUMN frst_rgtr_id VARCHAR(50) NOT NULL DEFAULT 'SVC:notification-service' COMMENT '최초등록자아이디' AFTER dnd_end_tm,
   ADD COLUMN last_mdfr_id VARCHAR(50) NOT NULL DEFAULT 'SVC:notification-service' COMMENT '최종수정자아이디' AFTER crt_dt,
-  ADD CONSTRAINT ck_noti_stng_rgtr CHECK (frst_rgtr_id REGEXP '(?-i)^(MBR:[1-9][0-9]*|OPTR:[1-9][0-9]*|SVC:[a-z]+(-[a-z]+)*-service)$' AND last_mdfr_id REGEXP '(?-i)^(MBR:[1-9][0-9]*|OPTR:[1-9][0-9]*|SVC:[a-z]+(-[a-z]+)*-service)$');
+  ADD CONSTRAINT ck_noti_stng_rgtr CHECK (frst_rgtr_id REGEXP '(?-i)^(MBR:[1-9][0-9]*|OPTR:[1-9][0-9]*|SVC:[a-z]+(-[a-z]+)*-service)\\z' AND last_mdfr_id REGEXP '(?-i)^(MBR:[1-9][0-9]*|OPTR:[1-9][0-9]*|SVC:[a-z]+(-[a-z]+)*-service)\\z');
 
 ALTER TABLE tb_otbx_evt_t
   ADD COLUMN frst_rgtr_id VARCHAR(50) NOT NULL DEFAULT 'SVC:notification-service' COMMENT '최초등록자아이디' AFTER stts_cd,
   ADD COLUMN last_mdfr_id VARCHAR(50) NOT NULL DEFAULT 'SVC:notification-service' COMMENT '최종수정자아이디' AFTER pstg_dt,
-  ADD CONSTRAINT ck_otbx_evt_rgtr CHECK (frst_rgtr_id REGEXP '(?-i)^(MBR:[1-9][0-9]*|OPTR:[1-9][0-9]*|SVC:[a-z]+(-[a-z]+)*-service)$' AND last_mdfr_id REGEXP '(?-i)^(MBR:[1-9][0-9]*|OPTR:[1-9][0-9]*|SVC:[a-z]+(-[a-z]+)*-service)$');
+  ADD CONSTRAINT ck_otbx_evt_rgtr CHECK (frst_rgtr_id REGEXP '(?-i)^(MBR:[1-9][0-9]*|OPTR:[1-9][0-9]*|SVC:[a-z]+(-[a-z]+)*-service)\\z' AND last_mdfr_id REGEXP '(?-i)^(MBR:[1-9][0-9]*|OPTR:[1-9][0-9]*|SVC:[a-z]+(-[a-z]+)*-service)\\z');
 
 ALTER TABLE tb_prcs_evt_l
   ADD COLUMN frst_rgtr_id VARCHAR(50) NOT NULL DEFAULT 'SVC:notification-service' COMMENT '최초등록자아이디' AFTER prcs_dt,
   ADD COLUMN last_mdfr_id VARCHAR(50) NOT NULL DEFAULT 'SVC:notification-service' COMMENT '최종수정자아이디' AFTER crt_dt,
   ADD COLUMN mdfcn_dt DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3) COMMENT '수정일시' AFTER last_mdfr_id,
-  ADD CONSTRAINT ck_prcs_evt_rgtr CHECK (frst_rgtr_id REGEXP '(?-i)^(MBR:[1-9][0-9]*|OPTR:[1-9][0-9]*|SVC:[a-z]+(-[a-z]+)*-service)$' AND last_mdfr_id REGEXP '(?-i)^(MBR:[1-9][0-9]*|OPTR:[1-9][0-9]*|SVC:[a-z]+(-[a-z]+)*-service)$');
+  ADD CONSTRAINT ck_prcs_evt_rgtr CHECK (frst_rgtr_id REGEXP '(?-i)^(MBR:[1-9][0-9]*|OPTR:[1-9][0-9]*|SVC:[a-z]+(-[a-z]+)*-service)\\z' AND last_mdfr_id REGEXP '(?-i)^(MBR:[1-9][0-9]*|OPTR:[1-9][0-9]*|SVC:[a-z]+(-[a-z]+)*-service)\\z');
 
 UPDATE tb_prcs_evt_l SET mdfcn_dt = crt_dt;
