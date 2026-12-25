@@ -8,7 +8,7 @@ ALTER TABLE tb_noti_l
 
 -- 2. 카카오톡 발송 기록. 알림 하나에 한 줄
 --    PENDING 보낼 차례 · SENDING 보내는 중 · ACCEPTED SENS가 접수함 · SUCCEEDED 도착함 · FAILED 실패
---    UNKNOWN 접수됐는지 모름(다시 보내지 않음) · SKIPPED 보내지 않기로 함(하루 90건 넘음, 번호 없음)
+--    UNKNOWN 접수됐는지 모름(다시 보내지 않음) · SKIPPED 보내지 않기로 함(받을 번호 없음)
 CREATE TABLE tb_noti_sndng_t (
   sn            BIGINT        NOT NULL  AUTO_INCREMENT                 COMMENT '일련번호',
   noti_sn       BIGINT        NOT NULL                                 COMMENT '알림일련번호',
