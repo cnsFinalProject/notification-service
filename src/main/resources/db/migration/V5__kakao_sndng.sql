@@ -1,23 +1,12 @@
 -- 바로바로 notification_db V5 (2026-12-25) · 푸시를 빼고 카카오톡 발송 기록을 둔다 (F-NTF-02 · 08-1 · 08-2 · 08-4)
 -- 알림함(tb_noti_l)에 먼저 저장하고, 카카오톡으로도 보낼 알림만 발송 줄을 하나 만든다. 휴대폰 번호는 저장하지 않는다.
 
--- 1. 푸시 주소: 1차에서 휴대폰 푸시(FCM)를 만들지 않는다 (12-22 결정)
-DROP TABLE tb_istr_tkn_m;
-
--- 2. 알림 설정: 끌 수 있는 것은 상환 예정 알림 하나다 (F-NTF-01, API-NTF-05 · 06)
-ALTER TABLE tb_noti_stng_m
-  DROP CONSTRAINT ck_noti_stng_arg_noti_yn,
-  DROP CONSTRAINT ck_noti_stng_rpmt_cmptn_noti_yn,
-  DROP COLUMN arg_noti_yn,
-  DROP COLUMN rpmt_cmptn_noti_yn,
-  DROP COLUMN dnd_bgng_tm,
-  DROP COLUMN dnd_end_tm;
-
--- 3. 알림함: 이벤트 번호가 비면 같은 알림이 두 번 저장될 수 있어 꼭 적게 한다
+-- 1. 알림함: 이벤트 번호가 비면 같은 알림이 두 번 저장될 수 있어 꼭 적게 한다
+--    빈 값이 있으면 여기서 멈춘다. 아직 지운 것이 없도록 맨 앞에 둔다
 ALTER TABLE tb_noti_l
   MODIFY COLUMN bss_evt_id CHAR(36) NOT NULL COMMENT '근거이벤트아이디';
 
--- 4. 카카오톡 발송 기록. 알림 하나에 한 줄
+-- 2. 카카오톡 발송 기록. 알림 하나에 한 줄
 --    PENDING 보낼 차례 · SENDING 보내는 중 · ACCEPTED SENS가 접수함 · SUCCEEDED 도착함 · FAILED 실패
 --    UNKNOWN 접수됐는지 모름(다시 보내지 않음) · SKIPPED 보내지 않기로 함(하루 90건 넘음, 번호 없음)
 CREATE TABLE tb_noti_sndng_t (
@@ -48,3 +37,15 @@ CREATE TABLE tb_noti_sndng_t (
   KEY ix_noti_sndng_stts_cd_sn (stts_cd, sn),
   KEY ix_noti_sndng_sndng_dt (sndng_dt)
 ) ENGINE=InnoDB COMMENT='알림발송거래';
+
+-- 3. 푸시 주소: 1차에서 휴대폰 푸시(FCM)를 만들지 않는다 (12-22 결정)
+DROP TABLE tb_istr_tkn_m;
+
+-- 4. 알림 설정: 끌 수 있는 것은 상환 예정 알림 하나다 (F-NTF-01, API-NTF-05 · 06)
+ALTER TABLE tb_noti_stng_m
+  DROP CONSTRAINT ck_noti_stng_arg_noti_yn,
+  DROP CONSTRAINT ck_noti_stng_rpmt_cmptn_noti_yn,
+  DROP COLUMN arg_noti_yn,
+  DROP COLUMN rpmt_cmptn_noti_yn,
+  DROP COLUMN dnd_bgng_tm,
+  DROP COLUMN dnd_end_tm;
