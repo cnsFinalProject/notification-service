@@ -61,7 +61,7 @@ public enum KakaoTemplate {
     private static final int MAX_LINE = 18;
     private static final int MAX_LINES = 2;
     private static final String UNNAMED = "상대";
-    private static final Pattern MASKED_NAME = Pattern.compile("[^\\d\\s]{1,10}\\*");
+    private static final Pattern MASKED_NAME = Pattern.compile("[^\\d\\s*]{0,10}\\*+[^\\d\\s*]?");
     private static final Pattern DAYS_LEFT = Pattern.compile("[1-9]");
 
     final String type;

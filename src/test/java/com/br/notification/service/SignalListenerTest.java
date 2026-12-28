@@ -201,6 +201,15 @@ class SignalListenerTest {
     }
 
     @Test
+    void 가운데를_가린_이름은_알림함과_카카오톡에_그대로_쓴다() {
+        receive("{\"type\":\"CONNECT_INVITED\",\"contractId\":7,\"actorNameMasked\":\"홍*동\"," + BORROWER + "}");
+
+        assertThat(notifications.findAll().getFirst().getBody()).startsWith("홍*동님이 초대했어요.");
+        assertThat(sends.findAll().getFirst().getFailReason()).isNotEqualTo("UNSAFE_VALUE");
+        assertThat(sends.findAll().getFirst().getBody()).startsWith("홍*동님이 초대했어요.");
+    }
+
+    @Test
     void 이름이_가려지지_않았으면_상대로_쓰고_카카오톡은_보내지_않는다() {
         receive("{\"type\":\"PEER_SIGNED\",\"contractId\":7,\"actorNameMasked\":\"김민수\"," + BORROWER + "}");
 
