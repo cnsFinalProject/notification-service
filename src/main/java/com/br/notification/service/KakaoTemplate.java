@@ -29,6 +29,7 @@ public enum KakaoTemplate {
     ASSISTANT_SHORTFALL("ASSISTANT_SHORTFALL", Button.HELPER, "상환금액이 모자라요", "도우미가 미리 계산했어요."),
     ASSISTANT_DRAFT_READY("ASSISTANT_DRAFT_READY", Button.HELPER, "요청안이 다 됐어요", "확인하고 직접 보내 주세요."),
     ASSISTANT_DRAFT_FAILED("ASSISTANT_DRAFT_FAILED", Button.HELPER, "요청안을 못 만들었어요", "도우미에서 다시 해 주세요."),
+    ASSISTANT_QUESTION("ASSISTANT_QUESTION", Button.HELPER, "물어볼 게 생겼어요", "도우미에서 답해 주세요."),
     SESSION_REPLACED("SESSION_REPLACED", Button.APP, "다른 휴대폰에서 로그인됨", "내가 아니라면 앱에서\n비밀번호를 바꿔 주세요."),
     PIN_LOCKED("PIN_LOCKED", Button.APP, "5회 오류로 PIN이 잠겼어요", "앱에서 확인해 주세요.");
 

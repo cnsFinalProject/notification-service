@@ -42,7 +42,8 @@ public enum InboxRule {
 
     ASSISTANT_SHORTFALL(Category.REPAYMENT, KakaoTemplate.ASSISTANT_SHORTFALL),
     ASSISTANT_DRAFT_READY(Category.REPAYMENT, KakaoTemplate.ASSISTANT_DRAFT_READY),
-    ASSISTANT_DRAFT_FAILED(Category.REPAYMENT, KakaoTemplate.ASSISTANT_DRAFT_FAILED);
+    ASSISTANT_DRAFT_FAILED(Category.REPAYMENT, KakaoTemplate.ASSISTANT_DRAFT_FAILED),
+    ASSISTANT_QUESTION(Category.REPAYMENT, KakaoTemplate.ASSISTANT_QUESTION);
 
     enum Category { TODO, REPAYMENT, CHANGE }
 
@@ -82,7 +83,8 @@ public enum InboxRule {
     /** 받는 사람이 빌려준 사람인지. 어느 쪽인지 알 수 없으면 비어 있다(EVT-01). */
     Optional<Boolean> isLender(long memberId, SignalEvent signal) {
         return switch (this) {
-            case ASSISTANT_SHORTFALL, ASSISTANT_DRAFT_READY, ASSISTANT_DRAFT_FAILED -> Optional.of(false);
+            case ASSISTANT_SHORTFALL, ASSISTANT_DRAFT_READY, ASSISTANT_DRAFT_FAILED, ASSISTANT_QUESTION ->
+                    Optional.of(false);
             // 상환 결과에는 돈을 보낸 사람(빌린 사람)만 실려 온다
             case REPAID, REPAY_FAILED, REPAY_RETURNED ->
                     Optional.ofNullable(signal.senderUserId()).map(sender -> sender != memberId);

@@ -125,6 +125,16 @@ class SignalListenerTest {
     }
 
     @Test
+    void 도우미_질문은_빌린_사람의_알림함과_카카오톡에_남긴다() {
+        receive("{\"type\":\"ASSISTANT_QUESTION\",\"contractId\":null,\"version\":null,\"targetUserIds\":[2],\"dueDate\":null}");
+
+        assertThat(notifications.findAll())
+                .extracting(Notification::getTab, Notification::getCategory, Notification::getTitle, Notification::getBody)
+                .containsExactly(tuple("BORROW", "REPAYMENT", "물어볼 게 생겼어요", "도우미에서 답해 주세요."));
+        verify(kakao).request(any(), eq(KakaoTemplate.ASSISTANT_QUESTION), eq(null), eq(SENT_AT));
+    }
+
+    @Test
     void 자동_취소는_알림함과_카카오톡의_글이_다르다() {
         receive("{\"type\":\"UNSENT_24H\",\"contractId\":7," + BORROWER + "}");
 
