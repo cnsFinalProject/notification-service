@@ -143,6 +143,14 @@ class SignalListenerTest {
     }
 
     @Test
+    void 받는_사람이_겹쳐_와도_한_건씩만_남긴다() {
+        receive("{\"type\":\"CONCLUDED\",\"contractId\":7,\"targetUserIds\":[1,1,2],\"lenderUserId\":1,\"borrowerUserId\":2}");
+
+        assertThat(notifications.findAll()).extracting(Notification::getMemberId).containsExactlyInAnyOrder(1L, 2L);
+        assertThat(sends.count()).isEqualTo(2);
+    }
+
+    @Test
     void 탈퇴한_회원에게는_저장하지_않는다() {
         redis.opsForValue().set(SignalListener.WITHDRAWN_KEY + 2, "1", Duration.ofMinutes(1));
 
@@ -158,7 +166,8 @@ class SignalListenerTest {
         }
 
         assertThat(notifications.count()).isZero();
-        assertThat(processed.count()).isEqualTo(3);
+        // 처리했다고 적으면 나중에 규칙이 생겨도 같은 소식을 다시 받을 수 없다
+        assertThat(processed.count()).isZero();
     }
 
     @Test

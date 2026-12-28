@@ -5,6 +5,7 @@ import com.br.notification.dto.SignalEvent;
 import com.br.notification.entity.Notification;
 import com.br.notification.repository.NotificationRepository;
 import java.time.Instant;
+import java.util.LinkedHashSet;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -43,15 +44,16 @@ public class SignalListener {
         if (eventId.length() > EVENT_ID_LENGTH) {
             throw new IllegalArgumentException("eventId가 36자를 넘는다");
         }
-        if (!processedEvents.firstTime(record)) {
-            return;
-        }
         SignalEvent signal = parse(record.value());
         InboxRule rule = InboxRule.of(signal.type()).orElse(null);
         if (rule == null) {
             if (!InboxRule.isScreenOnly(signal.type())) {
                 log.warn("저장 규칙이 없는 소식 type={} eventId={}", signal.type(), eventId);
             }
+            return;
+        }
+        // 규칙이 없는 소식은 처리했다고 적지 않는다. 규칙이 생긴 뒤 같은 소식을 다시 보내면 저장된다
+        if (!processedEvents.firstTime(record)) {
             return;
         }
         if (!rule.isSaved(signal)) {
@@ -63,7 +65,7 @@ public class SignalListener {
         }
         // 본문에는 시각이 없다. 받은 시각을 쓰면 밀린 옛 소식이 카카오톡으로 나간다
         Instant occurredAt = Instant.ofEpochMilli(record.timestamp());
-        for (Long memberId : targets) {
+        for (Long memberId : new LinkedHashSet<>(targets)) {
             boolean lender = rule.isLender(memberId, signal).orElseThrow(
                     () -> new IllegalArgumentException("받는 사람의 역할을 모르는 소식 type=" + signal.type()));
             // TODO(결정필요): Valkey가 답하지 않으면 저장하지 않고 재시도 뒤 DLT로 보낸다. 명세에 없다
