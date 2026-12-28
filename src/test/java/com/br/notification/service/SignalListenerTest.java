@@ -1,0 +1,235 @@
+package com.br.notification.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
+import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+
+import com.br.common.event.EventHeaders;
+import com.br.common.event.ProcessedEventRepository;
+import com.br.notification.TestcontainersConfiguration;
+import com.br.notification.entity.Notification;
+import com.br.notification.repository.KakaoSendRepository;
+import com.br.notification.repository.NotificationRepository;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.header.internals.RecordHeaders;
+import org.apache.kafka.common.record.TimestampType;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+
+/** 소식을 받아 알림함과 카카오톡 보낼 줄이 어떻게 남는지 실제 MariaDB · Valkey · Kafka로 본다. */
+@SpringBootTest
+@Import(TestcontainersConfiguration.class)
+class SignalListenerTest {
+
+    private static final Instant SENT_AT = Instant.parse("2026-12-28T03:00:00Z");
+    private static final String BOTH = "\"targetUserIds\":[1,2],\"lenderUserId\":1,\"borrowerUserId\":2";
+    private static final String BORROWER = "\"targetUserIds\":[2],\"lenderUserId\":1,\"borrowerUserId\":2";
+
+    @Autowired
+    private SignalListener listener;
+    @Autowired
+    private NotificationRepository notifications;
+    @Autowired
+    private KakaoSendRepository sends;
+    @Autowired
+    private ProcessedEventRepository processed;
+    @Autowired
+    private StringRedisTemplate redis;
+    @Autowired
+    private KafkaTemplate<String, String> kafka;
+    @MockitoSpyBean
+    private KakaoSendService kakao;
+
+    @BeforeEach
+    void clear() {
+        sends.deleteAll();
+        notifications.deleteAll();
+        processed.deleteAll();
+        redis.delete(SignalListener.WITHDRAWN_KEY + 2);
+    }
+
+    @Test
+    void 두_사람에게_한_건씩_저장하고_같은_소식이_또_와도_늘지_않는다() {
+        String eventId = UUID.randomUUID().toString();
+        String body = "{\"type\":\"FULLY_PAID\",\"contractId\":7,\"version\":3,\"actorNameMasked\":\"김민*\",\"새필드\":1," + BOTH + "}";
+
+        listener.on(record(eventId, body));
+        listener.on(record(eventId, body));
+
+        assertThat(notifications.findAll())
+                .extracting(Notification::getMemberId, Notification::getTab, Notification::getCategory,
+                        Notification::getContractId, Notification::getTitle, Notification::getBody, Notification::getEventId)
+                .containsExactlyInAnyOrder(
+                        tuple(1L, "LEND", "REPAYMENT", 7L, "상환이 모두 끝났어요", "김민*님이 모두 상환했어요.", eventId),
+                        tuple(2L, "BORROW", "REPAYMENT", 7L, "상환이 모두 끝났어요", "앱에서 확인서를 볼 수 있어요.", eventId));
+        assertThat(sends.count()).isEqualTo(2);
+        // 받은 시각이 아니라 메시지가 만들어진 시각으로 맡긴다
+        verify(kakao).request(any(), eq(KakaoTemplate.FULLY_PAID_LENDER), eq("김민*"), eq(SENT_AT));
+        verify(kakao).request(any(), eq(KakaoTemplate.FULLY_PAID_BORROWER), eq("김민*"), eq(SENT_AT));
+    }
+
+    @Test
+    void 만나서_한_서명은_알림함에만_남기고_만나서_한_제안은_남기지_않는다() {
+        receive("{\"type\":\"PEER_SIGNED\",\"contractId\":7,\"inPerson\":true," + BORROWER + "}");
+        assertThat(notifications.count()).isEqualTo(1);
+        assertThat(sends.count()).isZero();
+
+        receive("{\"type\":\"PEER_SIGNED\",\"contractId\":7," + BORROWER + "}");
+        assertThat(notifications.count()).isEqualTo(2);
+        assertThat(sends.count()).isEqualTo(1);
+
+        receive("{\"type\":\"OFFER_SENT\",\"contractId\":7,\"inPerson\":true," + BORROWER + "}");
+        assertThat(notifications.count()).isEqualTo(2);
+
+        receive("{\"type\":\"OFFER_SENT\",\"contractId\":7,\"inPerson\":null," + BORROWER + "}");
+        assertThat(notifications.count()).isEqualTo(3);
+        assertThat(sends.count()).isEqualTo(1);
+    }
+
+    @Test
+    void 송금_번호는_돈을_보낸_사람의_알림에만_남긴다() {
+        receive("{\"type\":\"REPAID\",\"contractId\":7,\"transferId\":55,\"senderUserId\":2,\"targetUserIds\":[1,2]}");
+
+        // 상환 결과에는 lenderUserId가 없어 돈을 보낸 사람으로 탭도 나눈다
+        assertThat(notifications.findAll())
+                .extracting(Notification::getMemberId, Notification::getTransferId, Notification::getTab)
+                .containsExactlyInAnyOrder(tuple(1L, null, "LEND"), tuple(2L, 55L, "BORROW"));
+    }
+
+    @Test
+    void 도우미_소식은_역할이_없어도_빌린_사람의_알림으로_남긴다() {
+        receive("{\"type\":\"ASSISTANT_SHORTFALL\",\"contractId\":null,\"targetUserIds\":[2],\"dueDate\":\"2027-02-28\"}");
+
+        Notification saved = notifications.findAll().getFirst();
+        assertThat(saved.getTab()).isEqualTo("BORROW");
+        assertThat(saved.getTitle()).isEqualTo("2/28 갚을 돈이 모자라요");
+        assertThat(sends.findAll().getFirst().getTitle()).isEqualTo("상환금액이 모자라요");
+    }
+
+    @Test
+    void 도우미_질문은_빌린_사람의_알림함과_카카오톡에_남긴다() {
+        receive("{\"type\":\"ASSISTANT_QUESTION\",\"contractId\":null,\"version\":null,\"targetUserIds\":[2],\"dueDate\":null}");
+
+        assertThat(notifications.findAll())
+                .extracting(Notification::getTab, Notification::getCategory, Notification::getTitle, Notification::getBody)
+                .containsExactly(tuple("BORROW", "REPAYMENT", "물어볼 게 생겼어요", "도우미에서 답해 주세요."));
+        verify(kakao).request(any(), eq(KakaoTemplate.ASSISTANT_QUESTION), eq(null), eq(SENT_AT));
+    }
+
+    @Test
+    void 자동_취소는_알림함과_카카오톡의_글이_다르다() {
+        receive("{\"type\":\"UNSENT_24H\",\"contractId\":7," + BORROWER + "}");
+
+        assertThat(notifications.findAll().getFirst().getTitle()).isEqualTo("송금 기한이 지나 약속이 취소됐어요");
+        assertThat(sends.findAll().getFirst().getTitle()).isEqualTo("약속이 취소됐어요");
+    }
+
+    @Test
+    void 받는_사람이_겹쳐_와도_한_건씩만_남긴다() {
+        receive("{\"type\":\"CONCLUDED\",\"contractId\":7,\"targetUserIds\":[1,1,2],\"lenderUserId\":1,\"borrowerUserId\":2}");
+
+        assertThat(notifications.findAll()).extracting(Notification::getMemberId).containsExactlyInAnyOrder(1L, 2L);
+        assertThat(sends.count()).isEqualTo(2);
+    }
+
+    @Test
+    void 탈퇴한_회원에게는_저장하지_않는다() {
+        redis.opsForValue().set(SignalListener.WITHDRAWN_KEY + 2, "1", Duration.ofMinutes(1));
+
+        receive("{\"type\":\"CONCLUDED\",\"contractId\":7," + BOTH + "}");
+
+        assertThat(notifications.findAll()).extracting(Notification::getMemberId).containsExactly(1L);
+    }
+
+    @Test
+    void 화면만_바꾸는_소식과_모르는_소식은_저장하지_않는다() {
+        for (String type : new String[] {"AGREED", "DUE_ALERT", "NEW_TYPE"}) {
+            receive("{\"type\":\"" + type + "\",\"contractId\":7," + BOTH + "}");
+        }
+
+        assertThat(notifications.count()).isZero();
+        // 처리했다고 적으면 나중에 규칙이 생겨도 같은 소식을 다시 받을 수 없다
+        assertThat(processed.count()).isZero();
+    }
+
+    @Test
+    void 잘못된_본문은_다시_시도하지_않는_예외로_알리고_아무것도_남기지_않는다() {
+        for (String body : new String[] {"깨진 본문", "{}", "null",
+                "{\"type\":\"CONCLUDED\",\"contractId\":7,\"targetUserIds\":[]}",
+                "{\"type\":\"CONCLUDED\",\"contractId\":7,\"targetUserIds\":[1,2]}",
+                "{\"type\":\"REPAID\",\"contractId\":7,\"targetUserIds\":[1,2]}",
+                "{\"type\":\"CONCLUDED\",\"contractId\":7,\"targetUserIds\":[3],\"lenderUserId\":1,\"borrowerUserId\":2}"}) {
+            assertThatThrownBy(() -> receive(body)).as(body).isInstanceOf(IllegalArgumentException.class);
+        }
+        String longId = "x".repeat(37);
+        assertThatThrownBy(() -> listener.on(record(longId, "{\"type\":\"AGREED\"}"))).isInstanceOf(IllegalArgumentException.class);
+
+        assertThat(notifications.count()).isZero();
+        assertThat(processed.count()).isZero();
+    }
+
+    @Test
+    void 저장하다_실패하면_모두_되돌리고_다시_받으면_저장한다() {
+        String eventId = UUID.randomUUID().toString();
+        String body = "{\"type\":\"CONCLUDED\",\"contractId\":7," + BOTH + "}";
+        doThrow(new IllegalStateException("저장 실패")).doCallRealMethod().when(kakao).request(any(), any(), any(), any());
+
+        assertThatThrownBy(() -> listener.on(record(eventId, body))).isInstanceOf(IllegalStateException.class);
+        assertThat(notifications.count()).isZero();
+        assertThat(processed.count()).isZero();
+
+        listener.on(record(eventId, body));
+        assertThat(notifications.count()).isEqualTo(2);
+    }
+
+    @Test
+    void 이름이_가려지지_않았으면_상대로_쓰고_카카오톡은_보내지_않는다() {
+        receive("{\"type\":\"PEER_SIGNED\",\"contractId\":7,\"actorNameMasked\":\"김민수\"," + BORROWER + "}");
+
+        assertThat(notifications.findAll().getFirst().getBody()).isEqualTo("상대님이 서명했어요.");
+        assertThat(sends.findAll().getFirst().getFailReason()).isEqualTo("UNSAFE_VALUE");
+    }
+
+    @Test
+    void 카프카_signal_토픽으로_온_소식을_저장한다() {
+        String eventId = UUID.randomUUID().toString();
+        ProducerRecord<String, String> message = new ProducerRecord<>("signal", "7",
+                "{\"type\":\"CHANGE_REJECTED\",\"contractId\":7,\"actorNameMasked\":\"이지*\"," + BORROWER + "}");
+        message.headers().add(EventHeaders.EVENT_ID, eventId.getBytes(StandardCharsets.UTF_8));
+        kafka.send(message);
+
+        await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> assertThat(notifications.findAll())
+                .extracting(Notification::getEventId, Notification::getBody)
+                .containsExactly(tuple(eventId, "이지*님이 거절했어요. 일정은 그대로예요.")));
+        verify(kakao, never()).request(any(), any(), any(), any());
+    }
+
+    private void receive(String body) {
+        listener.on(record(UUID.randomUUID().toString(), body));
+    }
+
+    private static ConsumerRecord<String, String> record(String eventId, String body) {
+        RecordHeaders headers = new RecordHeaders();
+        headers.add(EventHeaders.EVENT_ID, eventId.getBytes(StandardCharsets.UTF_8));
+        return new ConsumerRecord<>("signal", 0, 0, SENT_AT.toEpochMilli(), TimestampType.CREATE_TIME, 0, 0, "7", body,
+                headers, Optional.empty());
+    }
+}
