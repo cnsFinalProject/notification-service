@@ -87,7 +87,7 @@ public enum KakaoTemplate {
         return body.formatted(orUnnamed(value));
     }
 
-    private static String orUnnamed(String value) {
+    static String orUnnamed(String value) {
         return value == null || value.isBlank() ? UNNAMED : value;
     }
 
@@ -100,7 +100,11 @@ public enum KakaoTemplate {
         if (this == DUE_IN_DAYS) {
             return value != null && DAYS_LEFT.matcher(value).matches();
         }
-        return value == null || value.isBlank() || MASKED_NAME.matcher(value).matches();
+        return value == null || value.isBlank() || isMaskedName(value);
+    }
+
+    static boolean isMaskedName(String value) {
+        return value != null && MASKED_NAME.matcher(value).matches();
     }
 
     static boolean fits(String title, String body) {

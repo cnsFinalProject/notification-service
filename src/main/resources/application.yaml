@@ -6,11 +6,22 @@ spring:
       # DB 기본값(CURRENT_TIMESTAMP · ON UPDATE)으로 채워지는 시각 열도 UTC로 들어가게 세션 시간대를 맞춘다
       connection-init-sql: SET time_zone = '+00:00'
   kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     consumer:
       # 서비스마다 달라야 한 토픽을 여러 서비스가 각자 받는다
       group-id: ${spring.application.name}
       # 읽은 위치 기록이 없으면 남은 가장 오래된 이벤트부터 읽는다
       auto-offset-reset: earliest
+  data:
+    redis:
+      # 배포는 ElastiCache Serverless for Valkey(TLS 기본 true), 로컬은 application-local.yaml에서 false
+      host: ${VALKEY_HOST:localhost}
+      port: ${VALKEY_PORT:6379}
+      password: ${VALKEY_PASSWORD:}
+      ssl:
+        enabled: ${VALKEY_SSL:true}
+      connect-timeout: 1s
+      timeout: 1s
   jpa:
     open-in-view: false
   cloud:
@@ -21,6 +32,12 @@ spring:
           default:
             connect-timeout: 1000
             read-timeout: 2000
+
+management:
+  health:
+    redis:
+      # Valkey가 멈췄을 때 서비스를 다시 띄워도 소용없다(gateway와 같은 설정)
+      enabled: false
 
 br:
   # user 내부 API 주소. 이름과 기본값은 gateway와 같다
