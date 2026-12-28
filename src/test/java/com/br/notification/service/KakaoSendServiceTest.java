@@ -83,7 +83,7 @@ class KakaoSendServiceTest {
                 .andExpect(header("x-ncp-apigw-signature-v2", "+DMXdxkvWrqWLhUuaKuRQqpzHqr2isZ9jlBVIbC5RSs="))
                 .andExpect(jsonPath("$.targeting").value("I"))
                 .andExpect(jsonPath("$.messages[0].to").value(PHONE))
-                .andExpect(jsonPath("$.messages[0].content").value("서명할 차례예요\n이지*님이 서명했어요."))
+                .andExpect(jsonPath("$.messages[0].content").value("서명할 차례예요\n이*훈님이 서명했어요."))
                 .andExpect(jsonPath("$.messages[0].useSmsFailover").value(false))
                 .andExpect(jsonPath("$.messages[0].buttons[0].schemeIos").value("baroborrow://contract/7"))
                 .andRespond(accepted());
@@ -335,7 +335,7 @@ class KakaoSendServiceTest {
         assertThat(skipReasonAt("2026-12-27T02:59:59Z")).isEqualTo("BEFORE_START");
 
         clear();
-        service.request(save("PEER_SIGNED"), KakaoTemplate.PEER_SIGNED, "아주아주아주긴이름*", NOON);
+        service.request(save("PEER_SIGNED"), KakaoTemplate.PEER_SIGNED, "아*********름", NOON);
         expect(KakaoSendStatus.SKIPPED, "TOO_LONG", 0);
 
         clear();
@@ -351,7 +351,7 @@ class KakaoSendServiceTest {
         service = service(NOON.minus(Duration.ofDays(1)));
 
         clear();
-        service.request(save("OFFER_SENT"), KakaoTemplate.PEER_SIGNED, "이지*", NOON);
+        service.request(save("OFFER_SENT"), KakaoTemplate.PEER_SIGNED, "이*훈", NOON);
         expect(KakaoSendStatus.SKIPPED, "TYPE_MISMATCH", 0);
 
         service = service(null);
@@ -376,7 +376,7 @@ class KakaoSendServiceTest {
     }
 
     private void request(Instant occurredAt) {
-        service.request(save("PEER_SIGNED"), KakaoTemplate.PEER_SIGNED, "이지*", occurredAt);
+        service.request(save("PEER_SIGNED"), KakaoTemplate.PEER_SIGNED, "이*훈", occurredAt);
     }
 
     private String skipReasonAt(String occurredAt) {
