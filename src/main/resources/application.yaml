@@ -13,3 +13,25 @@ spring:
       auto-offset-reset: earliest
   jpa:
     open-in-view: false
+  cloud:
+    openfeign:
+      client:
+        config:
+          # 모든 내부 호출의 기본값(공통 규칙 8장). 재시도는 하지 않는다
+          default:
+            connect-timeout: 1000
+            read-timeout: 2000
+
+br:
+  # user 내부 API 주소. 이름과 기본값은 gateway와 같다
+  user:
+    base-url: ${USER_URL:http://user-service:8080}
+  # 카카오톡 발송(SENS 브랜드 메시지). KAKAO_SEND_FROM이 비어 있으면 보내지 않고 알림함에만 남긴다
+  kakao:
+    base-url: ${SENS_BASE_URL:https://sens.apigw.ntruss.com}
+    service-id: ${SENS_SERVICE_ID:}
+    access-key: ${SENS_ACCESS_KEY:}
+    secret-key: ${SENS_SECRET_KEY:}
+    plus-friend-id: ${SENS_PLUS_FRIEND_ID:}
+    # 발송을 켠 시각(예: 2026-12-29T00:00:00Z). 이보다 먼저 생긴 소식은 보내지 않는다
+    send-from: ${KAKAO_SEND_FROM:}
