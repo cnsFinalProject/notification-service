@@ -69,7 +69,7 @@ class SignalListenerTest {
     @Test
     void 두_사람에게_한_건씩_저장하고_같은_소식이_또_와도_늘지_않는다() {
         String eventId = UUID.randomUUID().toString();
-        String body = "{\"type\":\"FULLY_PAID\",\"contractId\":7,\"version\":3,\"actorNameMasked\":\"김민*\",\"새필드\":1," + BOTH + "}";
+        String body = "{\"type\":\"FULLY_PAID\",\"contractId\":7,\"version\":3,\"actorNameMasked\":\"김*수\",\"새필드\":1," + BOTH + "}";
 
         listener.on(record(eventId, body));
         listener.on(record(eventId, body));
@@ -78,12 +78,12 @@ class SignalListenerTest {
                 .extracting(Notification::getMemberId, Notification::getTab, Notification::getCategory,
                         Notification::getContractId, Notification::getTitle, Notification::getBody, Notification::getEventId)
                 .containsExactlyInAnyOrder(
-                        tuple(1L, "LEND", "REPAYMENT", 7L, "상환이 모두 끝났어요", "김민*님이 모두 상환했어요.", eventId),
+                        tuple(1L, "LEND", "REPAYMENT", 7L, "상환이 모두 끝났어요", "김*수님이 모두 상환했어요.", eventId),
                         tuple(2L, "BORROW", "REPAYMENT", 7L, "상환이 모두 끝났어요", "앱에서 확인서를 볼 수 있어요.", eventId));
         assertThat(sends.count()).isEqualTo(2);
         // 받은 시각이 아니라 메시지가 만들어진 시각으로 맡긴다
-        verify(kakao).request(any(), eq(KakaoTemplate.FULLY_PAID_LENDER), eq("김민*"), eq(SENT_AT));
-        verify(kakao).request(any(), eq(KakaoTemplate.FULLY_PAID_BORROWER), eq("김민*"), eq(SENT_AT));
+        verify(kakao).request(any(), eq(KakaoTemplate.FULLY_PAID_LENDER), eq("김*수"), eq(SENT_AT));
+        verify(kakao).request(any(), eq(KakaoTemplate.FULLY_PAID_BORROWER), eq("김*수"), eq(SENT_AT));
     }
 
     @Test
@@ -221,13 +221,13 @@ class SignalListenerTest {
     void 카프카_signal_토픽으로_온_소식을_저장한다() {
         String eventId = UUID.randomUUID().toString();
         ProducerRecord<String, String> message = new ProducerRecord<>("signal", "7",
-                "{\"type\":\"CHANGE_REJECTED\",\"contractId\":7,\"actorNameMasked\":\"이지*\"," + BORROWER + "}");
+                "{\"type\":\"CHANGE_REJECTED\",\"contractId\":7,\"actorNameMasked\":\"이*훈\"," + BORROWER + "}");
         message.headers().add(EventHeaders.EVENT_ID, eventId.getBytes(StandardCharsets.UTF_8));
         kafka.send(message);
 
         await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> assertThat(notifications.findAll())
                 .extracting(Notification::getEventId, Notification::getBody)
-                .containsExactly(tuple(eventId, "이지*님이 거절했어요. 일정은 그대로예요.")));
+                .containsExactly(tuple(eventId, "이*훈님이 거절했어요. 일정은 그대로예요.")));
         verify(kakao, never()).request(any(), any(), any(), any());
     }
 

@@ -24,14 +24,15 @@ class KakaoTemplateTest {
 
     /** user와 contract가 이름을 가리는 모양(INT-USR-02 nameMasked) */
     @ParameterizedTest
-    @ValueSource(strings = {"*", "김*", "이하*", "홍*동", "남**수", "J****"})
+    @ValueSource(strings = {"*", "김*", "홍*동", "남**수", "J****"})
     void 가린_이름은_문구에_넣는다(String name) {
         assertThat(KakaoTemplate.INVITED.isSafe(name)).isTrue();
     }
 
     @Test
     void 전체_이름이나_금액_날짜는_문구에_넣지_못한다() {
-        for (String value : new String[] {"이지훈", "50,000원", "2026-12-31", "10", "이지훈 50000*", "50000*", "홍*동님이"}) {
+        for (String value : new String[] {"이지훈", "50,000원", "2026-12-31", "10", "이지훈 50000*", "50000*", "홍*동님이",
+                "홍길동*", "５０００*원", "５*원", "*".repeat(51)}) {
             assertThat(KakaoTemplate.INVITED.isSafe(value)).as(value).isFalse();
             assertThat(KakaoTemplate.DUE_IN_DAYS.isSafe(value)).as(value).isFalse();
         }
@@ -41,7 +42,7 @@ class KakaoTemplateTest {
     void 남은_날_문구에는_날_수만_이름_문구에는_이름만_넣는다() {
         assertThat(KakaoTemplate.DUE_IN_DAYS.isSafe("7")).isTrue();
         assertThat(KakaoTemplate.DUE_IN_DAYS.isSafe(null)).isFalse();
-        assertThat(KakaoTemplate.DUE_IN_DAYS.isSafe("가나*")).isFalse();
+        assertThat(KakaoTemplate.DUE_IN_DAYS.isSafe("가*")).isFalse();
         assertThat(KakaoTemplate.INVITED.isSafe("7")).isFalse();
         assertThat(KakaoTemplate.INVITED.isSafe(null)).isTrue();
     }
