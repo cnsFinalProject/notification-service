@@ -60,8 +60,8 @@ public enum KakaoTemplate {
     private static final int MAX_LINE = 18;
     private static final int MAX_LINES = 2;
     private static final String UNNAMED = "상대";
-    /** 끝을 가린 이름이나 남은 날 수. */
-    private static final Pattern SAFE_VALUE = Pattern.compile("[^\\d\\s]{1,10}\\*|[1-9]");
+    private static final Pattern MASKED_NAME = Pattern.compile("[^\\d\\s]{1,10}\\*");
+    private static final Pattern DAYS_LEFT = Pattern.compile("[1-9]");
 
     final String type;
     final Button button;
@@ -96,8 +96,11 @@ public enum KakaoTemplate {
     }
 
     /** 문구에 넣어도 되는 값인가. 전체 이름 · 금액 · 날짜가 카카오톡으로 나가는 것을 막는다. */
-    static boolean isSafe(String value) {
-        return value == null || value.isBlank() || SAFE_VALUE.matcher(value).matches();
+    boolean isSafe(String value) {
+        if (this == DUE_IN_DAYS) {
+            return value != null && DAYS_LEFT.matcher(value).matches();
+        }
+        return value == null || value.isBlank() || MASKED_NAME.matcher(value).matches();
     }
 
     static boolean fits(String title, String body) {

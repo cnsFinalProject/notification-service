@@ -15,15 +15,19 @@ public interface KakaoSendRepository extends JpaRepository<KakaoSend, Long> {
 
     List<KakaoSend> findByStatusOrderById(KakaoSendStatus status, Limit limit);
 
-    /** 한 번도 다시 보내지 않은 실패 중 다시 보낼 때가 된 것. 오래된 실패는 다시 보내지 않는다. */
+    List<KakaoSend> findByStatusAndIdGreaterThanOrderById(KakaoSendStatus status, long id, Limit limit);
+
+    /** 한 번도 다시 보내지 않은 실패 중 실패한 지 기다릴 만큼 지난 것. 처음 보낸 지 오래됐거나 발송을 켜기 전 소식은 뺀다. */
     @Query("""
             select s from KakaoSend s
              where s.status = com.br.notification.entity.KakaoSendStatus.FAILED
                and s.retryCount = 0
-               and s.sentAt between :from and :to
+               and s.updatedAt <= :failedBefore
+               and s.sentAt >= :sentAfter
+               and s.createdAt >= :sendFrom
              order by s.id
             """)
-    List<KakaoSend> findRetryable(Instant from, Instant to, Limit limit);
+    List<KakaoSend> findRetryable(Instant failedBefore, Instant sentAfter, Instant sendFrom, Limit limit);
 
     /** 보내기 전에 SENDING으로 먼저 커밋한다. 0이면 다른 서버가 이미 집었다. */
     @Transactional
@@ -41,10 +45,11 @@ public interface KakaoSendRepository extends JpaRepository<KakaoSend, Long> {
     @Query("""
             update KakaoSend s
                set s.status = :to, s.messageId = coalesce(:messageId, s.messageId), s.failReason = :failReason,
-                   s.updatedBy = :actor
+                   s.updatedAt = :now, s.updatedBy = :actor
              where s.id = :id and s.status = :from
             """)
-    int finish(long id, KakaoSendStatus from, KakaoSendStatus to, String messageId, String failReason, String actor);
+    int finish(long id, KakaoSendStatus from, KakaoSendStatus to, String messageId, String failReason, Instant now,
+            String actor);
 
     /** 보내는 중에 서버가 꺼졌거나 결과를 끝내 못 받은 건. 갔을 수도 있어 다시 보내지 않는다. */
     @Transactional

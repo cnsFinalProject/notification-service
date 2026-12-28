@@ -17,15 +17,25 @@ class KakaoTemplateTest {
         assertThat(template.button.label.length()).isLessThanOrEqualTo(8);
         assertThat(template.title(value) + template.body(value)).matches("[가-힣A-Z0-9 .,*\\n]+")
                 .doesNotContainPattern("\\d원");
-        assertThat(KakaoTemplate.isSafe(value)).isTrue();
+        assertThat(template.isSafe(value)).isTrue();
         assertThat(KakaoTemplate.buttonOf(template.type())).contains(template.button);
     }
 
     @Test
     void 전체_이름이나_금액_날짜는_문구에_넣지_못한다() {
         for (String value : new String[] {"이지훈", "50,000원", "2026-12-31", "10", "이지훈 50000*"}) {
-            assertThat(KakaoTemplate.isSafe(value)).as(value).isFalse();
+            assertThat(KakaoTemplate.INVITED.isSafe(value)).as(value).isFalse();
+            assertThat(KakaoTemplate.DUE_IN_DAYS.isSafe(value)).as(value).isFalse();
         }
+    }
+
+    @Test
+    void 남은_날_문구에는_날_수만_이름_문구에는_이름만_넣는다() {
+        assertThat(KakaoTemplate.DUE_IN_DAYS.isSafe("7")).isTrue();
+        assertThat(KakaoTemplate.DUE_IN_DAYS.isSafe(null)).isFalse();
+        assertThat(KakaoTemplate.DUE_IN_DAYS.isSafe("가나*")).isFalse();
+        assertThat(KakaoTemplate.INVITED.isSafe("7")).isFalse();
+        assertThat(KakaoTemplate.INVITED.isSafe(null)).isTrue();
     }
 
     @Test

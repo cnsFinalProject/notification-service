@@ -51,6 +51,8 @@ public class KakaoSendService {
     private final SensClient sensClient;
     private final KakaoProperties properties;
     private final Clock clock;
+    /** 결과를 어디까지 물었는지. 답이 안 나오는 앞 건들 때문에 뒤 건이 밀리지 않게 이어서 묻는다. */
+    private volatile long resultCursor;
 
     /**
      * 알림함에 저장한 소식을 카카오톡으로도 보내게 맡긴다. 보내지 않을 소식도 이유와 함께 기록한다.
@@ -64,10 +66,10 @@ public class KakaoSendService {
     @Transactional
     public void request(Notification notification, KakaoTemplate template, String value, Instant occurredAt) {
         // 넣으면 안 되는 값은 이유만 남기고 버린다. DB에도 적지 않는다
-        String safeValue = KakaoTemplate.isSafe(value) ? value : null;
+        String safeValue = template.isSafe(value) ? value : null;
         String title = template.title(safeValue);
         String body = template.body(safeValue);
-        String skipReason = KakaoTemplate.isSafe(value)
+        String skipReason = template.isSafe(value)
                 ? skipReason(notification, template, title, body, occurredAt) : "UNSAFE_VALUE";
         sends.save(new KakaoSend(notification.getId(), title, body, skipReason));
     }
@@ -110,7 +112,8 @@ public class KakaoSendService {
                 send(send, 0);
             }
         }
-        List<KakaoSend> failed = sends.findRetryable(now.minus(RETRY_UNTIL), now.minus(RETRY_AFTER), BATCH);
+        List<KakaoSend> failed = sends.findRetryable(now.minus(RETRY_AFTER), now.minus(RETRY_UNTIL),
+                properties.sendFrom(), BATCH);
         for (KakaoSend send : failed) {
             if (!isNight(clock.instant())) {
                 send(send, 1);
@@ -125,7 +128,10 @@ public class KakaoSendService {
             return;
         }
         warnUnknown(sends.giveUp(KakaoSendStatus.ACCEPTED, clock.instant().minus(RESULT_LIMIT), Auditor.current()));
-        for (KakaoSend send : sends.findByStatusOrderById(KakaoSendStatus.ACCEPTED, BATCH)) {
+        List<KakaoSend> accepted =
+                sends.findByStatusAndIdGreaterThanOrderById(KakaoSendStatus.ACCEPTED, resultCursor, BATCH);
+        resultCursor = accepted.size() < BATCH.max() ? 0 : accepted.getLast().getId();
+        for (KakaoSend send : accepted) {
             sensClient.findResult(send.getMessageId())
                     .ifPresent(result -> finish(send, KakaoSendStatus.ACCEPTED, result));
         }
@@ -152,13 +158,18 @@ public class KakaoSendService {
         if (phone == null || !phone.matches("\\d{10,11}")) {
             return SendResult.failed("PHONE_LOOKUP");
         }
+        // 번호를 묻는 사이 저녁 8시가 넘었을 수 있다
+        if (isNight(clock.instant())) {
+            return SendResult.skipped("NIGHT");
+        }
         KakaoTemplate.Button button = KakaoTemplate.buttonOf(notification.getType()).orElseThrow();
         return sensClient.send(phone, send.getTitle() + "\n" + send.getBody(),
                 button.label, button.link(notification.getContractId()));
     }
 
     private void finish(KakaoSend send, KakaoSendStatus from, SendResult result) {
-        sends.finish(send.getId(), from, result.status(), result.messageId(), result.failReason(), Auditor.current());
+        sends.finish(send.getId(), from, result.status(), result.messageId(), result.failReason(),
+                clock.instant(), Auditor.current());
         if (result.failReason() != null) {
             log.warn("카카오톡 발송 sendId={} status={} reason={}", send.getId(), result.status(), result.failReason());
         }

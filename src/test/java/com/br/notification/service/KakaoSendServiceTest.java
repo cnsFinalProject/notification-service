@@ -29,6 +29,7 @@ import java.net.SocketTimeoutException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -181,6 +182,87 @@ class KakaoSendServiceTest {
         service.checkResults();
 
         expect(KakaoSendStatus.UNKNOWN, "KAKAO_3005", 1);
+        sens.verify();
+    }
+
+    @Test
+    void 도착_실패를_늦게_알면_그때부터_1분을_기다리고_30분이_넘은_소식은_다시_보내지_않는다() {
+        for (int minutes : new int[] {2, 40}) {
+            setUp();
+            sens.expect(requestTo(MESSAGES)).andRespond(accepted());
+            sens.expect(requestTo(MESSAGES + "/m-1")).andRespond(json(HttpStatus.OK, "{\"messageStatusCode\":\"3006\"}"));
+            if (minutes == 2) {
+                sens.expect(requestTo(MESSAGES)).andRespond(accepted());
+            }
+            request(NOON);
+            service.sendWaiting();
+            Instant failedAt = NOON.plus(Duration.ofMinutes(minutes));
+            now(failedAt);
+            service.checkResults();
+
+            now(failedAt.plusSeconds(59));
+            service.sendWaiting();
+            expect(KakaoSendStatus.FAILED, "KAKAO_3006", 0);
+            now(failedAt.plusSeconds(61));
+            service.sendWaiting();
+
+            assertThat(only().getRetryCount()).isEqualTo(minutes == 2 ? 1 : 0);
+            sens.verify();
+        }
+    }
+
+    @Test
+    void 실패한_뒤_발송_시작_시각을_바꾸면_그_전_소식은_다시_보내지_않는다() {
+        sens.expect(requestTo(MESSAGES)).andRespond(json(HttpStatus.TOO_MANY_REQUESTS, "{}"));
+        request(NOON);
+        service.sendWaiting();
+
+        service = service(Instant.now().plusSeconds(3600));
+        now(NOON.plusSeconds(61));
+        service.sendWaiting();
+
+        expect(KakaoSendStatus.FAILED, "HTTP_429", 0);
+    }
+
+    @Test
+    void 번호를_묻는_사이_저녁_8시가_되면_보내지_않는다() {
+        now(Instant.parse("2026-12-28T10:59:59Z"));
+        given(userClient.getPhone(anyLong())).willAnswer(call -> {
+            now(Instant.parse("2026-12-28T11:00:01Z"));
+            return new UserPhoneResponse(PHONE);
+        });
+        request(NOON);
+
+        service.sendWaiting();
+
+        expect(KakaoSendStatus.SKIPPED, "NIGHT", 0);
+        sens.verify();
+    }
+
+    @Test
+    void 앞의_20건이_계속_처리_중이어도_21번째_결과를_확인한다() {
+        for (int i = 1; i <= 21; i++) {
+            request(NOON);
+        }
+        List<Long> ids = sends.findAll().stream().map(KakaoSend::getId).sorted().toList();
+        for (int i = 1; i <= 21; i++) {
+            long id = ids.get(i - 1);
+            sends.claim(id, KakaoSendStatus.PENDING, 0, NOON, "SVC:notification-service");
+            sends.finish(id, KakaoSendStatus.SENDING, KakaoSendStatus.ACCEPTED, "m-" + i, null, NOON, "SVC:notification-service");
+            sens.expect(requestTo(MESSAGES + "/m-" + i)).andRespond(json(HttpStatus.OK,
+                    i == 21 ? "{\"messageStatusCode\":\"0000\"}" : "{\"messageStatusName\":\"processing\"}"));
+        }
+        sens.expect(requestTo(MESSAGES + "/m-1")).andRespond(json(HttpStatus.OK, "{\"messageStatusCode\":\"0000\"}"));
+        for (int i = 2; i <= 20; i++) {
+            sens.expect(requestTo(MESSAGES + "/m-" + i)).andRespond(json(HttpStatus.OK, "{\"messageStatusName\":\"processing\"}"));
+        }
+
+        service.checkResults();
+        service.checkResults();
+        assertThat(sends.findById(ids.get(20)).orElseThrow().getStatus()).isEqualTo(KakaoSendStatus.SUCCEEDED);
+        service.checkResults();
+
+        assertThat(sends.findById(ids.get(0)).orElseThrow().getStatus()).isEqualTo(KakaoSendStatus.SUCCEEDED);
         sens.verify();
     }
 
