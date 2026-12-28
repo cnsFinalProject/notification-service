@@ -27,6 +27,9 @@ import org.apache.kafka.common.header.internals.RecordHeaders;
 import org.apache.kafka.common.record.TimestampType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -102,6 +105,51 @@ class SignalListenerTest {
         receive("{\"type\":\"OFFER_SENT\",\"contractId\":7,\"inPerson\":null," + BORROWER + "}");
         assertThat(notifications.count()).isEqualTo(3);
         assertThat(sends.count()).isEqualTo(1);
+    }
+
+    /** 계약 소식마다 알림함 분류와 카카오톡을 보내는지(F-NTF-04-1 ~ F-NTF-04-4) */
+    @ParameterizedTest
+    @CsvSource({
+            "CONNECT_INVITED, null, TODO, true",
+            "OFFER_SENT, false, TODO, false",
+            "PEER_SIGNED, false, TODO, true",
+            "PEER_SIGNED, true, TODO, false",
+            "CONCLUDED, null, TODO, true",
+            "CANCEL_REQUESTED, null, TODO, true",
+            "CANCEL_ANSWERED, null, CHANGE, false",
+            "CONTRACT_CANCELLED, null, CHANGE, false",
+            "UNSENT_24H, null, CHANGE, true",
+            "CHANGE_PROPOSED, null, CHANGE, true",
+            "CHANGE_WITHDRAWN, null, CHANGE, false",
+            "CHANGE_REJECTED, null, CHANGE, false",
+            "CHANGE_ACCEPTED, null, CHANGE, false",
+            "CHANGE_EXPIRED, null, CHANGE, false",
+            "CHANGE_APPLIED, null, CHANGE, false",
+            "CHANGE_SIGN_EXPIRED, null, CHANGE, false",
+            "CHANGE_VOIDED, null, CHANGE, false",
+            "CHANGE_ACCEPT_CANCELLED, null, CHANGE, false",
+            "CHANGE_BATCH_ENDED, null, CHANGE, false"})
+    void 계약_소식은_받을_사람의_알림함에_남기고_정해진_것만_카카오톡을_보낸다(String type, String inPerson, String category,
+            boolean kakaoSent) {
+        receiveFromContract(type, inPerson);
+
+        assertThat(notifications.findAll())
+                .extracting(Notification::getMemberId, Notification::getType, Notification::getTab,
+                        Notification::getCategory, Notification::getContractId)
+                .containsExactly(tuple(2L, type, "BORROW", category, 7L));
+        assertThat(notifications.findAll().getFirst().getBody()).doesNotContain("%", "상대님");
+        assertThat(sends.count()).isEqualTo(kakaoSent ? 1 : 0);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"CONNECT_JOINED", "CONNECT_PEER_CONFIRMED", "CONNECT_CONFIRMED", "CONNECT_REJECTED",
+            "CONNECT_CANCELLED", "OFFER_WITHDRAWN", "AGREED", "REOPENED", "ENDED"})
+    void 화면만_바꾸는_계약_소식은_알림함과_카카오톡에_남기지_않는다(String type) {
+        receiveFromContract(type, null);
+
+        assertThat(notifications.count()).isZero();
+        assertThat(sends.count()).isZero();
+        assertThat(InboxRule.isScreenOnly(type)).isTrue();
     }
 
     @Test
@@ -229,6 +277,12 @@ class SignalListenerTest {
                 .extracting(Notification::getEventId, Notification::getBody)
                 .containsExactly(tuple(eventId, "이*훈님이 거절했어요. 일정은 그대로예요.")));
         verify(kakao, never()).request(any(), any(), any(), any());
+    }
+
+    /** contract가 보내는 본문 모양(EVT-01) */
+    private void receiveFromContract(String type, String inPerson) {
+        receive("{\"type\":\"%s\",\"contractId\":7,\"version\":3,%s,\"inPerson\":%s,\"actorNameMasked\":\"홍*동\"}"
+                .formatted(type, BORROWER, inPerson));
     }
 
     private void receive(String body) {
