@@ -8,9 +8,8 @@ import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
-import org.springframework.transaction.annotation.Transactional;
 
-/** 상태 변경은 한 건씩 바로 커밋한다. SENS를 부르는 동안 DB 트랜잭션을 잡고 있지 않는다. */
+/** 상태를 바꾸는 메서드는 KakaoSendService가 짧은 트랜잭션으로 부른다. */
 public interface KakaoSendRepository extends JpaRepository<KakaoSend, Long> {
 
     List<KakaoSend> findByStatusOrderById(KakaoSendStatus status, Limit limit);
@@ -30,7 +29,6 @@ public interface KakaoSendRepository extends JpaRepository<KakaoSend, Long> {
     List<KakaoSend> findRetryable(Instant failedBefore, Instant sentAfter, Instant sendFrom, Limit limit);
 
     /** 보내기 전에 SENDING으로 먼저 커밋한다. 0이면 다른 서버가 이미 집었다. */
-    @Transactional
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
             update KakaoSend s
@@ -40,7 +38,6 @@ public interface KakaoSendRepository extends JpaRepository<KakaoSend, Long> {
             """)
     int claim(long id, KakaoSendStatus from, int retryCount, Instant now, String actor);
 
-    @Transactional
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
             update KakaoSend s
@@ -52,7 +49,6 @@ public interface KakaoSendRepository extends JpaRepository<KakaoSend, Long> {
             String actor);
 
     /** 보내는 중에 서버가 꺼졌거나 결과를 끝내 못 받은 건. 갔을 수도 있어 다시 보내지 않는다. */
-    @Transactional
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
             update KakaoSend s

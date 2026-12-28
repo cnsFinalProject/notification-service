@@ -55,7 +55,7 @@ public class SensClient {
                 return SendResult.unknown("BAD_RESPONSE");
             }
             SentMessage sent = response.messages().getFirst();
-            if (sent.requestStatusCode() == null) {
+            if (sent == null || sent.requestStatusCode() == null) {
                 return SendResult.unknown("BAD_RESPONSE");
             }
             if (!ACCEPTED.equals(sent.requestStatusCode())) {

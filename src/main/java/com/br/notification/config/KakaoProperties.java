@@ -22,15 +22,24 @@ public record KakaoProperties(
         Instant sendFrom
 ) {
     public KakaoProperties {
-        if (sendFrom != null && !Stream.of(baseUrl, serviceId, accessKey, secretKey, plusFriendId)
-                .allMatch(StringUtils::hasText)) {
-            log.warn("KAKAO_SEND_FROM은 있는데 SENS 설정이 비어 있다. 카카오톡은 보내지 않고 알림함에만 남긴다.");
+        if (sendFrom != null && !(canAsk(baseUrl, serviceId, accessKey, secretKey) && StringUtils.hasText(plusFriendId))) {
+            log.warn("KAKAO_SEND_FROM은 있는데 SENS 설정이 비었거나 주소가 https가 아니다. 카카오톡은 보내지 않고 알림함에만 남긴다.");
             sendFrom = null;
         }
     }
 
     public boolean isOn() {
         return sendFrom != null;
+    }
+
+    /** 발송을 꺼도 이미 보낸 것의 도착 결과는 물을 수 있다. */
+    public boolean canAskResult() {
+        return canAsk(baseUrl, serviceId, accessKey, secretKey);
+    }
+
+    /** 번호와 인증 헤더가 그대로 나가므로 https만 쓴다. */
+    private static boolean canAsk(String baseUrl, String... keys) {
+        return baseUrl != null && baseUrl.startsWith("https://") && Stream.of(keys).allMatch(StringUtils::hasText);
     }
 
     @Override

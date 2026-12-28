@@ -42,6 +42,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.test.web.client.ResponseCreator;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestClient;
 
 /** 가짜 SENS와 실제 MariaDB로 발송 상태가 어떻게 바뀌는지 본다. 실제 카카오톡은 보내지 않는다. */
@@ -58,6 +59,8 @@ class KakaoSendServiceTest {
     private KakaoSendRepository sends;
     @Autowired
     private NotificationRepository notifications;
+    @Autowired
+    private TransactionTemplate tx;
 
     private final UserClient userClient = mock(UserClient.class);
     private final Clock clock = mock(Clock.class);
@@ -139,7 +142,7 @@ class KakaoSendServiceTest {
         for (ResponseCreator answer : new ResponseCreator[] {
                 withException(new SocketTimeoutException()), withException(new IOException()),
                 json(HttpStatus.INTERNAL_SERVER_ERROR, "{}"), json(HttpStatus.ACCEPTED, "{}"),
-                json(HttpStatus.ACCEPTED, "깨진 답"),
+                json(HttpStatus.ACCEPTED, "깨진 답"), json(HttpStatus.ACCEPTED, "{\"messages\":[null]}"),
                 json(HttpStatus.ACCEPTED, "{\"messages\":[{\"requestStatusCode\":\"A000\"}]}")}) {
             setUp();
             sens.expect(requestTo(MESSAGES)).andRespond(answer);
@@ -157,8 +160,8 @@ class KakaoSendServiceTest {
     @Test
     void 보내는_중에_서버가_꺼진_건은_모름으로_둔다() {
         request(NOON);
-        assertThat(sends.claim(only().getId(), KakaoSendStatus.PENDING, 0, NOON, "SVC:notification-service")).isOne();
-        assertThat(sends.claim(only().getId(), KakaoSendStatus.PENDING, 0, NOON, "SVC:notification-service")).isZero();
+        assertThat(claim(only().getId())).isOne();
+        assertThat(claim(only().getId())).isZero();
 
         now(NOON.plus(Duration.ofMinutes(6)));
         service.sendWaiting();
@@ -240,35 +243,51 @@ class KakaoSendServiceTest {
     }
 
     @Test
-    void 앞의_20건이_계속_처리_중이어도_21번째_결과를_확인한다() {
+    void 결과는_20건이_넘어도_한_번에_모두_묻는다() {
         for (int i = 1; i <= 21; i++) {
             request(NOON);
         }
         List<Long> ids = sends.findAll().stream().map(KakaoSend::getId).sorted().toList();
         for (int i = 1; i <= 21; i++) {
             long id = ids.get(i - 1);
-            sends.claim(id, KakaoSendStatus.PENDING, 0, NOON, "SVC:notification-service");
-            sends.finish(id, KakaoSendStatus.SENDING, KakaoSendStatus.ACCEPTED, "m-" + i, null, NOON, "SVC:notification-service");
+            String messageId = "m-" + i;
+            claim(id);
+            tx.executeWithoutResult(status -> sends.finish(id, KakaoSendStatus.SENDING, KakaoSendStatus.ACCEPTED,
+                    messageId, null, NOON, "SVC:notification-service"));
             sens.expect(requestTo(MESSAGES + "/m-" + i)).andRespond(json(HttpStatus.OK,
                     i == 21 ? "{\"messageStatusCode\":\"0000\"}" : "{\"messageStatusName\":\"processing\"}"));
         }
-        sens.expect(requestTo(MESSAGES + "/m-1")).andRespond(json(HttpStatus.OK, "{\"messageStatusCode\":\"0000\"}"));
-        for (int i = 2; i <= 20; i++) {
-            sens.expect(requestTo(MESSAGES + "/m-" + i)).andRespond(json(HttpStatus.OK, "{\"messageStatusName\":\"processing\"}"));
-        }
 
         service.checkResults();
-        service.checkResults();
+
         assertThat(sends.findById(ids.get(20)).orElseThrow().getStatus()).isEqualTo(KakaoSendStatus.SUCCEEDED);
+        sens.verify();
+    }
+
+    @Test
+    void 발송을_끄고_한_시간이_지나도_이미_나온_결과는_남긴다() {
+        sens.expect(requestTo(MESSAGES)).andRespond(accepted());
+        request(NOON);
+        service.sendWaiting();
+
+        service = service(null);
+        sens.expect(requestTo(MESSAGES + "/m-1")).andRespond(json(HttpStatus.OK, "{\"messageStatusCode\":\"0000\"}"));
+        now(NOON.plus(Duration.ofMinutes(61)));
         service.checkResults();
 
-        assertThat(sends.findById(ids.get(0)).orElseThrow().getStatus()).isEqualTo(KakaoSendStatus.SUCCEEDED);
-        sens.verify();
+        expect(KakaoSendStatus.SUCCEEDED, null, 0);
+    }
+
+    @Test
+    void SENS_주소가_https가_아니면_발송을_끈다() {
+        assertThat(new KakaoProperties("http://sens.test", "id", "access", "secret", "@test", NOON).isOn()).isFalse();
+        assertThat(new KakaoProperties("https://sens.test", "id", "access", "secret", "@test", NOON).isOn()).isTrue();
     }
 
     @Test
     void 결과를_한_시간_넘게_모르면_그만_묻는다() {
         sens.expect(requestTo(MESSAGES)).andRespond(accepted());
+        sens.expect(requestTo(MESSAGES + "/m-1")).andRespond(json(HttpStatus.INTERNAL_SERVER_ERROR, "{}"));
         sens.expect(requestTo(MESSAGES + "/m-1")).andRespond(json(HttpStatus.INTERNAL_SERVER_ERROR, "{}"));
         request(NOON);
         service.sendWaiting();
@@ -344,7 +363,11 @@ class KakaoSendServiceTest {
         RestClient.Builder builder = RestClient.builder();
         sens = MockRestServiceServer.bindTo(builder).build();
         return new KakaoSendService(sends, notifications, userClient,
-                new SensClient(builder.build(), properties, clock), properties, clock);
+                new SensClient(builder.build(), properties, clock), properties, clock, tx);
+    }
+
+    private Integer claim(long id) {
+        return tx.execute(status -> sends.claim(id, KakaoSendStatus.PENDING, 0, NOON, "SVC:notification-service"));
     }
 
     private void now(Instant now) {

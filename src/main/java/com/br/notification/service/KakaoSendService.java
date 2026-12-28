@@ -24,6 +24,7 @@ import org.springframework.data.domain.Limit;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 카카오톡 발송(F-NTF-08-2 ~ 08-4). 알림함 저장과 같은 트랜잭션에서 보낼 줄을 남기고, 보내기는 트랜잭션 밖에서 따로 한다.
@@ -37,7 +38,7 @@ public class KakaoSendService {
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private static final int OPEN_HOUR = 8;
     private static final int CLOSE_HOUR = 20;
-    // shortcut: 한 번에 20건씩 앞에서부터 처리한다. 밀리기 시작하면 건수를 늘린다
+    // shortcut: 발송은 한 번에 20건씩 앞에서부터 처리한다. 밀리기 시작하면 건수를 늘린다
     private static final Limit BATCH = Limit.of(20);
     private static final Duration RETRY_AFTER = Duration.ofMinutes(1);
     private static final Duration RETRY_UNTIL = Duration.ofMinutes(30);
@@ -51,8 +52,8 @@ public class KakaoSendService {
     private final SensClient sensClient;
     private final KakaoProperties properties;
     private final Clock clock;
-    /** 결과를 어디까지 물었는지. 답이 안 나오는 앞 건들 때문에 뒤 건이 밀리지 않게 이어서 묻는다. */
-    private volatile long resultCursor;
+    /** 상태는 한 건씩 바로 커밋한다. SENS를 부르는 동안 트랜잭션을 잡고 있지 않는다. */
+    private final TransactionTemplate tx;
 
     /**
      * 알림함에 저장한 소식을 카카오톡으로도 보내게 맡긴다. 보내지 않을 소식도 이유와 함께 기록한다.
@@ -101,7 +102,7 @@ public class KakaoSendService {
             return;
         }
         Instant now = clock.instant();
-        warnUnknown(sends.giveUp(KakaoSendStatus.SENDING, now.minus(SENDING_LIMIT), Auditor.current()));
+        giveUp(KakaoSendStatus.SENDING, now.minus(SENDING_LIMIT));
         for (KakaoSend send : sends.findByStatusOrderById(KakaoSendStatus.PENDING, BATCH)) {
             // TODO(결정필요): 서버가 멈췄다 켜져 늦어진 소식(초대는 3분짜리)을 언제까지 보낼지 명세에 없다
             if (send.getCreatedAt().isBefore(properties.sendFrom())) {
@@ -124,21 +125,29 @@ public class KakaoSendService {
     @Scheduled(fixedDelayString = "PT30S")
     @SchedulerLock(name = "kakao-result")
     public void checkResults() {
-        if (!properties.isOn()) {
+        if (!properties.canAskResult()) {
             return;
         }
-        warnUnknown(sends.giveUp(KakaoSendStatus.ACCEPTED, clock.instant().minus(RESULT_LIMIT), Auditor.current()));
-        List<KakaoSend> accepted =
-                sends.findByStatusAndIdGreaterThanOrderById(KakaoSendStatus.ACCEPTED, resultCursor, BATCH);
-        resultCursor = accepted.size() < BATCH.max() ? 0 : accepted.getLast().getId();
-        for (KakaoSend send : accepted) {
-            sensClient.findResult(send.getMessageId())
-                    .ifPresent(result -> finish(send, KakaoSendStatus.ACCEPTED, result));
-        }
+        Instant now = clock.instant();
+        // 20건씩 끝까지 묻는다. 일부만 물으면 많이 보낸 날 결과를 못 묻고 기한이 지난다
+        long lastId = 0;
+        List<KakaoSend> accepted;
+        do {
+            accepted = sends.findByStatusAndIdGreaterThanOrderById(KakaoSendStatus.ACCEPTED, lastId, BATCH);
+            for (KakaoSend send : accepted) {
+                sensClient.findResult(send.getMessageId())
+                        .ifPresent(result -> finish(send, KakaoSendStatus.ACCEPTED, result));
+                lastId = send.getId();
+            }
+        } while (accepted.size() == BATCH.max());
+        // 먼저 물어보고 포기한다. 서비스가 오래 꺼져 있었어도 이미 나온 결과는 남긴다
+        giveUp(KakaoSendStatus.ACCEPTED, now.minus(RESULT_LIMIT));
     }
 
     private void send(KakaoSend send, int retryCount) {
-        if (sends.claim(send.getId(), send.getStatus(), retryCount, clock.instant(), Auditor.current()) == 1) {
+        Integer claimed = tx.execute(status ->
+                sends.claim(send.getId(), send.getStatus(), retryCount, clock.instant(), Auditor.current()));
+        if (claimed == 1) {
             finish(send, KakaoSendStatus.SENDING, deliver(send));
         }
     }
@@ -168,14 +177,15 @@ public class KakaoSendService {
     }
 
     private void finish(KakaoSend send, KakaoSendStatus from, SendResult result) {
-        sends.finish(send.getId(), from, result.status(), result.messageId(), result.failReason(),
-                clock.instant(), Auditor.current());
+        tx.executeWithoutResult(status -> sends.finish(send.getId(), from, result.status(), result.messageId(),
+                result.failReason(), clock.instant(), Auditor.current()));
         if (result.failReason() != null) {
             log.warn("카카오톡 발송 sendId={} status={} reason={}", send.getId(), result.status(), result.failReason());
         }
     }
 
-    private static void warnUnknown(int count) {
+    private void giveUp(KakaoSendStatus from, Instant before) {
+        Integer count = tx.execute(status -> sends.giveUp(from, before, Auditor.current()));
         if (count > 0) {
             log.warn("결과를 모르는 카카오톡 {}건. 두 번 갈 수 있어 다시 보내지 않는다", count);
         }
