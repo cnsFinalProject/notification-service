@@ -21,12 +21,14 @@ import com.br.notification.repository.NotificationRepository;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Optional;
 import java.util.UUID;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.header.internals.RecordHeaders;
 import org.apache.kafka.common.record.TimestampType;
+import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -155,6 +157,36 @@ class SignalListenerTest {
         assertThat(notifications.count()).isZero();
         assertThat(sends.count()).isZero();
         assertThat(InboxRule.isScreenOnly(type)).isTrue();
+    }
+
+    /** 송금 · 상환 결과를 누구에게 어떤 글로 보내는지(F-NTF-08-6). 대여 송금은 contract가, 상환은 trade가 보낸다. 모두 갚음은 맨 위 시험에서 본다 */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "DISBURSED       | 1,2 | 1 | true  | 대여금 송금이 완료됐어요 | 앱에서 내역을 확인해 주세요.",
+            "DISBURSE_FAILED | 1   | 1 | true  | 대여금을 보내지 못했어요 | 앱에서 이유를 확인해 주세요.",
+            "REPAID          | 1,2 | 2 | false | 상환이 완료됐어요 | 앱에서 내역을 확인해 주세요.",
+            "REPAY_FAILED    | 2   | 2 | false | 상환하지 못했어요 | 앱에서 이유를 확인해 주세요.",
+            "REPAY_RETURNED  | 2   | 2 | false | 상환하지 못했어요 | 돈이 계좌로 돌아왔어요."})
+    void 송금과_상환_결과는_받을_사람의_알림함과_카카오톡에_같은_글로_남긴다(String type, String targets, long sender,
+            boolean fromContract, String title, String body) {
+        receive("{\"type\":\"%s\",\"contractId\":7,\"version\":3,\"targetUserIds\":[%s],%s\"transferId\":55,\"senderUserId\":%d}"
+                .formatted(type, targets, fromContract ? "\"lenderUserId\":1,\"borrowerUserId\":2," : "", sender));
+
+        Tuple[] expected = Arrays.stream(targets.split(",")).map(Long::valueOf)
+                .map(member -> tuple(member, type, member == 1 ? "LEND" : "BORROW", "REPAYMENT", 7L,
+                        member == sender ? 55L : null, title, body))
+                .toArray(Tuple[]::new);
+        assertThat(notifications.findAll())
+                .extracting(Notification::getMemberId, Notification::getType, Notification::getTab,
+                        Notification::getCategory, Notification::getContractId, Notification::getTransferId,
+                        Notification::getTitle, Notification::getBody)
+                .containsExactlyInAnyOrder(expected);
+        assertThat(sends.findAll()).hasSize(expected.length).allSatisfy(send -> {
+            assertThat(send.getTitle()).isEqualTo(title);
+            assertThat(send.getBody()).isEqualTo(body);
+        });
+        verify(kakao, times(expected.length))
+                .request(any(), argThat(template -> template.type().equals(type)), any(), eq(SENT_AT));
     }
 
     @Test
