@@ -14,11 +14,13 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 다른 서비스의 소식(EVT-01 signal)을 받아 알림함에 저장하고 카카오톡 발송에 맡긴다(F-NTF-08-1).
+ * 다른 서비스의 소식(EVT-01 signal)을 받아 알림함에 저장하고 카카오톡 발송과 화면 맞추기에 맡긴다(F-NTF-08-1).
  * 중복 기록 · 알림함 · 카카오톡 보낼 줄을 한 트랜잭션에 넣는다. 실제 발송은 KakaoSendService가 따로 하므로 실패해도 알림함은 남는다.
  * 잘못된 본문은 다시 해도 같으므로 IllegalArgumentException으로 바로 DLT에 보낸다.
  */
@@ -34,6 +36,7 @@ public class SignalListener {
     private final ProcessedEvents processedEvents;
     private final NotificationRepository notifications;
     private final KakaoSendService kakaoSendService;
+    private final ScreenSignalService screenSignalService;
     private final StringRedisTemplate redis;
     private final JsonMapper jsonMapper;
 
@@ -42,6 +45,9 @@ public class SignalListener {
     public void on(ConsumerRecord<String, String> record) {
         String eventId = eventIdOf(record);
         SignalEvent signal = parse(record.value());
+        if (InboxRule.changesScreen(signal.type())) {
+            publishAfterSave(signal);
+        }
         InboxRule rule = InboxRule.of(signal.type()).orElse(null);
         if (rule == null) {
             if (!InboxRule.isScreenOnly(signal.type())) {
@@ -70,6 +76,16 @@ public class SignalListener {
                 save(signal, rule, memberId, lender, eventId, occurredAt);
             }
         }
+    }
+
+    /** 앱이 신호를 받고 다시 읽을 때 새 알림도 보이게 저장이 끝난 뒤 보낸다. 저장이 실패해도 화면은 바꾼다. */
+    private void publishAfterSave(SignalEvent signal) {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                screenSignalService.publish(signal);
+            }
+        });
     }
 
     static String eventIdOf(ConsumerRecord<String, String> record) {

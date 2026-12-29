@@ -80,6 +80,13 @@ public enum InboxRule {
         return SCREEN_ONLY.contains(type);
     }
 
+    /** 열린 화면을 바꾸는 소식인지. 도우미 소식은 바꾸지 않는다(F-NTF-08-5). */
+    static boolean changesScreen(String type) {
+        // 상환일과 연체는 알림함 규칙이 아직 없지만(3.7.7) 화면은 바꾼다(RT-13)
+        return isScreenOnly(type) || "DUE_ALERT".equals(type) || "OVERDUE".equals(type)
+                || of(type).isPresent() && !type.startsWith("ASSISTANT_");
+    }
+
     /** 받는 사람이 빌려준 사람인지. 어느 쪽인지 알 수 없으면 비어 있다(EVT-01). */
     Optional<Boolean> isLender(long memberId, SignalEvent signal) {
         return switch (this) {
