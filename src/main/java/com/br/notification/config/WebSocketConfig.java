@@ -6,6 +6,7 @@ import java.security.Principal;
 import java.util.EnumSet;
 import java.util.Map;
 import java.util.Set;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.http.HttpStatus;
@@ -37,15 +38,18 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     private static final long[] HEARTBEAT = {10_000, 10_000};
 
     private final TaskScheduler scheduler;
+    private final boolean enabled;
 
-    public WebSocketConfig(@Lazy TaskScheduler messageBrokerTaskScheduler) {
+    public WebSocketConfig(@Lazy TaskScheduler messageBrokerTaskScheduler,
+            @Value("${br.screen-signal.enabled}") boolean enabled) {
         this.scheduler = messageBrokerTaskScheduler;
+        this.enabled = enabled;
     }
 
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
         registry.addEndpoint("/ws")
-                .addInterceptors(new MemberOnly())
+                .addInterceptors(new MemberOnly(enabled))
                 .setHandshakeHandler(new MemberPrincipal())
                 // 앱이 붙이는 Origin은 gateway 주소라 이 서비스 주소와 다르다. 쿠키가 아니라 토큰으로 확인하므로 다른 사이트가 남의 연결을 열 수 없다
                 .setAllowedOriginPatterns("*");
@@ -62,11 +66,15 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     }
 
     /** gateway가 토큰을 확인하고 붙인 회원 번호가 있어야 한다. 관리자 번호는 회원 번호와 겹칠 수 있어 받지 않는다. */
-    private static class MemberOnly implements HandshakeInterceptor {
+    private record MemberOnly(boolean enabled) implements HandshakeInterceptor {
 
         @Override
         public boolean beforeHandshake(ServerHttpRequest request, ServerHttpResponse response, WebSocketHandler handler,
                 Map<String, Object> attributes) {
+            if (!enabled) {
+                response.setStatusCode(HttpStatus.NOT_FOUND);
+                return false;
+            }
             if (StringUtils.hasText(request.getHeaders().getFirst(GatewayHeaders.USER_ID))
                     && "USER".equals(request.getHeaders().getFirst(GatewayHeaders.USER_ROLE))) {
                 return true;

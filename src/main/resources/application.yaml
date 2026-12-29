@@ -52,3 +52,6 @@ br:
     plus-friend-id: ${SENS_PLUS_FRIEND_ID:}
     # 발송을 켠 시각(예: 2026-12-29T00:00:00Z). 이보다 먼저 생긴 소식은 보내지 않는다
     send-from: ${KAKAO_SEND_FROM:}
+  # 열린 화면 맞추기 웹소켓(/ws). 꺼져 있으면 연결을 모두 거절한다. 로그아웃 때 연결을 끊는 기능(3.7.4)이 들어간 뒤 켠다
+  screen-signal:
+    enabled: ${SCREEN_SIGNAL_ENABLED:false}

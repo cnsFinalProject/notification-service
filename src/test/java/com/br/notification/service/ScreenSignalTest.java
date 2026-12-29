@@ -53,7 +53,7 @@ import org.springframework.web.socket.handler.TextWebSocketHandler;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
 
 /** 실제로 웹소켓을 연결해, 소식을 받은 뒤 누구 화면에 무엇이 가는지 본다(F-NTF-08-5). */
-@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = "br.screen-signal.enabled=true")
 @Import(TestcontainersConfiguration.class)
 class ScreenSignalTest {
 
