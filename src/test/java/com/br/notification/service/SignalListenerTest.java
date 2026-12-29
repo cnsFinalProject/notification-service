@@ -5,9 +5,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import com.br.common.event.EventHeaders;
@@ -139,6 +141,9 @@ class SignalListenerTest {
                 .containsExactly(tuple(2L, type, "BORROW", category, 7L));
         assertThat(notifications.findAll().getFirst().getBody()).doesNotContain("%", "상대님");
         assertThat(sends.count()).isEqualTo(kakaoSent ? 1 : 0);
+        // 시험에서는 발송이 꺼져 있어 다른 소식의 문구를 넘겨도 줄은 남는다. 넘긴 문구를 직접 본다
+        verify(kakao, times(kakaoSent ? 1 : 0))
+                .request(any(), argThat(template -> template.type().equals(type)), any(), any());
     }
 
     @ParameterizedTest
