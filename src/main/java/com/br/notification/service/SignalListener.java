@@ -40,10 +40,7 @@ public class SignalListener {
     @KafkaListener(topics = "signal")
     @Transactional
     public void on(ConsumerRecord<String, String> record) {
-        String eventId = ProcessedEvents.eventIdOf(record);
-        if (eventId.length() > EVENT_ID_LENGTH) {
-            throw new IllegalArgumentException("eventId가 36자를 넘는다");
-        }
+        String eventId = eventIdOf(record);
         SignalEvent signal = parse(record.value());
         InboxRule rule = InboxRule.of(signal.type()).orElse(null);
         if (rule == null) {
@@ -73,6 +70,14 @@ public class SignalListener {
                 save(signal, rule, memberId, lender, eventId, occurredAt);
             }
         }
+    }
+
+    static String eventIdOf(ConsumerRecord<String, String> record) {
+        String eventId = ProcessedEvents.eventIdOf(record);
+        if (eventId.length() > EVENT_ID_LENGTH) {
+            throw new IllegalArgumentException("eventId가 36자를 넘는다");
+        }
+        return eventId;
     }
 
     private SignalEvent parse(String body) {

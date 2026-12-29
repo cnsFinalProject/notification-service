@@ -187,6 +187,20 @@ class SignalListenerTest {
         verify(kakao).request(any(), eq(KakaoTemplate.ASSISTANT_QUESTION), eq(null), eq(SENT_AT));
     }
 
+    @ParameterizedTest
+    @CsvSource({
+            "ASSISTANT_DRAFT_READY, 요청안이 다 됐어요, 확인하고 직접 보내 주세요.",
+            "ASSISTANT_DRAFT_FAILED, 요청안을 못 만들었어요, 도우미에서 다시 해 주세요."})
+    void 도우미_요청안_소식은_빌린_사람의_알림함과_카카오톡에_남긴다(String type, String title, String body) {
+        receive("{\"type\":\"%s\",\"contractId\":null,\"version\":null,\"targetUserIds\":[2]}".formatted(type));
+
+        assertThat(notifications.findAll())
+                .extracting(Notification::getMemberId, Notification::getTab, Notification::getCategory,
+                        Notification::getTitle, Notification::getBody)
+                .containsExactly(tuple(2L, "BORROW", "REPAYMENT", title, body));
+        verify(kakao).request(any(), argThat(template -> template.type().equals(type)), eq(null), eq(SENT_AT));
+    }
+
     @Test
     void 자동_취소는_알림함과_카카오톡의_글이_다르다() {
         receive("{\"type\":\"UNSENT_24H\",\"contractId\":7," + BORROWER + "}");
