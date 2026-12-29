@@ -23,18 +23,21 @@ class ScreenSignalSubscriberTest {
             ScreenSignalService service = mock(ScreenSignalService.class);
             ScreenSignalSubscriber subscriber = new ScreenSignalSubscriber(connections, service);
 
-            assertThatCode(subscriber::start).doesNotThrowAnyException();
+            try {
+                assertThatCode(subscriber::start).doesNotThrowAnyException();
 
-            connections.stop();
-            connections.getStandaloneConfiguration().setHostName(valkey.getHost());
-            connections.getStandaloneConfiguration().setPort(valkey.getFirstMappedPort());
-            connections.start();
-            subscriber.start();
-            new StringRedisTemplate(connections).convertAndSend(ScreenSignalService.CHANNEL, "신호");
+                connections.stop();
+                connections.getStandaloneConfiguration().setHostName(valkey.getHost());
+                connections.getStandaloneConfiguration().setPort(valkey.getFirstMappedPort());
+                connections.start();
+                subscriber.start();
+                new StringRedisTemplate(connections).convertAndSend(ScreenSignalService.CHANNEL, "신호");
 
-            verify(service, timeout(5000).atLeastOnce()).onMessage(any(), any());
-            subscriber.close();
-            connections.destroy();
+                verify(service, timeout(5000).atLeastOnce()).onMessage(any(), any());
+            } finally {
+                subscriber.close();
+                connections.destroy();
+            }
         }
     }
 }

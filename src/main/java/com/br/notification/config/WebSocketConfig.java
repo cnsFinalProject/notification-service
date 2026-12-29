@@ -3,7 +3,9 @@ package com.br.notification.config;
 import com.br.common.web.GatewayHeaders;
 import com.br.notification.service.ScreenSignalService;
 import java.security.Principal;
+import java.util.EnumSet;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.http.HttpStatus;
@@ -89,14 +91,18 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         }
     }
 
-    /** 막지 않으면 앱이 /queue로 직접 보내거나 다른 연결의 주소를 구독할 수 있다. */
+    /** 막지 않으면 앱이 다른 회원에게 신호를 보내거나 다른 연결의 주소를 구독할 수 있다. SEND만 막으면 MESSAGE로도 보낼 수 있어 허용할 명령을 적는다. */
     private static class ReceiveOnly implements ChannelInterceptor {
+
+        private static final Set<StompCommand> ALLOWED = EnumSet.of(StompCommand.CONNECT, StompCommand.STOMP,
+                StompCommand.SUBSCRIBE, StompCommand.UNSUBSCRIBE, StompCommand.DISCONNECT);
 
         @Override
         public Message<?> preSend(Message<?> message, MessageChannel channel) {
             StompHeaderAccessor accessor = StompHeaderAccessor.wrap(message);
             StompCommand command = accessor.getCommand();
-            if (command == StompCommand.SEND
+            // 심장박동은 명령이 없다
+            if (command != null && !ALLOWED.contains(command)
                     || command == StompCommand.SUBSCRIBE && !SUBSCRIBE_TO.equals(accessor.getDestination())) {
                 throw new MessagingException("허용하지 않는 요청");
             }

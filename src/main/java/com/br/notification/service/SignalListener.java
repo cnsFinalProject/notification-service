@@ -45,10 +45,13 @@ public class SignalListener {
     public void on(ConsumerRecord<String, String> record) {
         String eventId = eventIdOf(record);
         SignalEvent signal = parse(record.value());
+        InboxRule rule = InboxRule.of(signal.type()).orElse(null);
+        if (rule != null && rule.isSaved(signal)) {
+            requireKnownTargets(rule, signal); // 받을 사람이 잘못된 소식은 화면으로도 보내지 않는다
+        }
         if (InboxRule.changesScreen(signal.type())) {
             publishAfterSave(signal);
         }
-        InboxRule rule = InboxRule.of(signal.type()).orElse(null);
         if (rule == null) {
             if (!InboxRule.isScreenOnly(signal.type())) {
                 log.warn("저장 규칙이 없는 소식 type={} eventId={}", signal.type(), eventId);
@@ -62,19 +65,24 @@ public class SignalListener {
         if (!rule.isSaved(signal)) {
             return;
         }
-        List<Long> targets = signal.targetUserIds();
-        if (targets == null || targets.isEmpty()) {
-            throw new IllegalArgumentException("받을 사람이 없는 소식 type=" + signal.type());
-        }
         // 본문에는 시각이 없다. 받은 시각을 쓰면 밀린 옛 소식이 카카오톡으로 나간다
         Instant occurredAt = Instant.ofEpochMilli(record.timestamp());
-        for (Long memberId : new LinkedHashSet<>(targets)) {
-            boolean lender = rule.isLender(memberId, signal).orElseThrow(
-                    () -> new IllegalArgumentException("받는 사람의 역할을 모르는 소식 type=" + signal.type()));
+        for (Long memberId : new LinkedHashSet<>(signal.targetUserIds())) {
+            boolean lender = rule.isLender(memberId, signal).orElseThrow();
             // TODO(결정필요): Valkey가 답하지 않으면 저장하지 않고 재시도 뒤 DLT로 보낸다. 명세에 없다
             if (!Boolean.TRUE.equals(redis.hasKey(WITHDRAWN_KEY + memberId))) {
                 save(signal, rule, memberId, lender, eventId, occurredAt);
             }
+        }
+    }
+
+    private static void requireKnownTargets(InboxRule rule, SignalEvent signal) {
+        List<Long> targets = signal.targetUserIds();
+        if (targets == null || targets.isEmpty()) {
+            throw new IllegalArgumentException("받을 사람이 없는 소식 type=" + signal.type());
+        }
+        if (targets.stream().anyMatch(memberId -> rule.isLender(memberId, signal).isEmpty())) {
+            throw new IllegalArgumentException("받는 사람의 역할을 모르는 소식 type=" + signal.type());
         }
     }
 

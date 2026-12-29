@@ -12,6 +12,7 @@ import com.br.notification.TestcontainersConfiguration;
 import com.br.notification.repository.KakaoSendRepository;
 import com.br.notification.repository.NotificationRepository;
 import java.lang.reflect.Type;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -44,8 +45,11 @@ import org.springframework.messaging.simp.stomp.StompSession;
 import org.springframework.messaging.simp.stomp.StompSessionHandlerAdapter;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketHttpHeaders;
+import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
+import org.springframework.web.socket.handler.TextWebSocketHandler;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
 
 /** 실제로 웹소켓을 연결해, 소식을 받은 뒤 누구 화면에 무엇이 가는지 본다(F-NTF-08-5). */
@@ -210,6 +214,39 @@ class ScreenSignalTest {
 
         assertThat(closed.get(10, TimeUnit.SECONDS)).isNotNull();
         assertNothing(victim);
+    }
+
+    /** 시험 도구(StompSession)는 정해진 명령만 보내므로 글자를 직접 보낸다. */
+    @ParameterizedTest
+    @ValueSource(strings = {"MESSAGE", "SEND"})
+    void 앱이_만든_신호는_다른_화면에_가지_않는다(String command) throws Exception {
+        BlockingQueue<String> victim = screenOf("1");
+        WebSocketHttpHeaders headers = new WebSocketHttpHeaders();
+        headers.set("X-User-Id", "2");
+        headers.set("X-User-Role", "USER");
+        headers.setSecWebSocketProtocol("v12.stomp");
+        try (WebSocketSession attacker = new StandardWebSocketClient().execute(new TextWebSocketHandler(), headers,
+                URI.create("ws://localhost:" + port + "/ws")).get(10, TimeUnit.SECONDS)) {
+            attacker.sendMessage(new TextMessage("CONNECT\naccept-version:1.2\nhost:localhost\n\n\0"));
+            Thread.sleep(500);
+            for (String to : List.of("/user/1/queue/signals", "/queue/signals")) {
+                if (attacker.isOpen()) {
+                    attacker.sendMessage(new TextMessage(command + "\ndestination:" + to
+                            + "\nsubscription:0\nmessage-id:1\ncontent-type:application/json\n\n{\"type\":\"FAKE\"}\0"));
+                }
+            }
+            assertNothing(victim);
+        }
+    }
+
+    @Test
+    void 받을_사람이_잘못된_소식은_화면으로도_보내지_않는다() throws Exception {
+        BlockingQueue<String> stranger = screenOf("3");
+
+        assertThatThrownBy(() -> receive(concluded().replace("\"targetUserIds\":[2]", "\"targetUserIds\":[2,3]")))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        assertNothing(stranger);
     }
 
     private static String concluded() {
