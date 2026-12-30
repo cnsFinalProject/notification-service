@@ -47,6 +47,13 @@ class KakaoTemplateTest {
         assertThat(KakaoTemplate.INVITED.isSafe(null)).isTrue();
     }
 
+    /** 초대받은 사람은 수락하기 전에 약속 상세를 읽지 못한다(API-CTR-02 NOT_PARTY). */
+    @Test
+    void 초대는_약속_상세가_아니라_초대_열기_화면을_연다() {
+        assertThat(KakaoTemplate.INVITED.button.link(7L)).isEqualTo("baroborrow://connect/open/7");
+        assertThat(KakaoTemplate.PEER_SIGNED.button.link(7L)).isEqualTo("baroborrow://contract/7");
+    }
+
     @Test
     void 이름이_없으면_상대라고_쓴다() {
         assertThat(KakaoTemplate.INVITED.body(null)).isEqualTo("상대님이 초대했어요.\n3분 안에 열어 주세요.");

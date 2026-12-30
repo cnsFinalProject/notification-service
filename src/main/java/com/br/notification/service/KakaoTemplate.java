@@ -36,7 +36,7 @@ public enum KakaoTemplate {
     /** 여는 화면은 API 명세 Notification.link를, 주소는 앱의 지금 화면 경로를 따랐다. TODO(결정필요): 앱 첫 화면은 명세에 없다. */
     enum Button {
         CONTRACT("약속 보기", "baroborrow://contract/%d"),
-        INVITE("초대 열기", "baroborrow://contract/%d"),
+        INVITE("초대 열기", "baroborrow://connect/open/%d"),
         HELPER("도우미 열기", "baroborrow://helper"),
         APP("앱 열기", "baroborrow://");
 
