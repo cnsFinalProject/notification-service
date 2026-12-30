@@ -96,9 +96,8 @@ class UserLoggedOutTest {
     @Test
     void 로그인을_확인하지_못하면_연결을_둔다() throws Exception {
         CompletableFuture<CloseStatus> closed = new CompletableFuture<>();
+        loginCannotBeRead();
         try (WebSocketSession socket = connect(loggedOut, closed)) {
-            doThrow(new IllegalStateException("Valkey 멈춤")).when(redis).opsForHash();
-
             assertThatCode(sockets::closeNotLoggedIn).doesNotThrowAnyException();
             Thread.sleep(Duration.ofSeconds(1));
             assertThat(socket.isOpen()).isTrue();
@@ -116,7 +115,7 @@ class UserLoggedOutTest {
         loginIs(loggedOut);
         WebSocketSession oldSocket = connect(loggedOut, old);
         doThrow(new IllegalStateException("Valkey 멈춤")).when(redis).opsForValue();
-        doThrow(new IllegalStateException("Valkey 멈춤")).when(redis).opsForHash();
+        loginCannotBeRead();
 
         String eventId = UUID.randomUUID().toString();
         ProducerRecord<String, String> message = new ProducerRecord<>("user-logged-out", "2", body(loggedOut));
@@ -140,6 +139,7 @@ class UserLoggedOutTest {
     void 카프카로_온_로그아웃은_그_세션의_연결만_모두_끊고_알림은_남기지_않는다() throws Exception {
         CompletableFuture<CloseStatus> closed = new CompletableFuture<>();
         CompletableFuture<CloseStatus> closedToo = new CompletableFuture<>();
+        loginCannotBeRead(); // 30초 확인이 대신 끊지 않게 한다
         connect(loggedOut, closed);
         connect(loggedOut, closedToo);
         try (WebSocketSession stays = connect(other, new CompletableFuture<>())) {
@@ -158,6 +158,7 @@ class UserLoggedOutTest {
     /** gateway 확인을 지난 직후 로그아웃하면 이벤트가 연결보다 먼저 처리될 수 있다. */
     @Test
     void 로그아웃이_먼저_처리된_뒤_열린_연결도_끊는다() throws Exception {
+        loginCannotBeRead(); // 30초 확인이 대신 끊지 않게 한다
         listener.on(record(body(loggedOut)));
 
         CompletableFuture<CloseStatus> closed = new CompletableFuture<>();
@@ -244,6 +245,10 @@ class UserLoggedOutTest {
     /** user-service가 로그인할 때 적는 값. */
     private void loginIs(String sessionId) {
         redis.opsForHash().put("session:2", "sid", sessionId);
+    }
+
+    private void loginCannotBeRead() {
+        doThrow(new IllegalStateException("Valkey 멈춤")).when(redis).opsForHash();
     }
 
     private static String body(String sessionId) {
