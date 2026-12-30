@@ -44,6 +44,8 @@ import org.springframework.messaging.simp.stomp.StompHeaders;
 import org.springframework.messaging.simp.stomp.StompSession;
 import org.springframework.messaging.simp.stomp.StompSessionHandlerAdapter;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.annotation.DirtiesContext.ClassMode;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketHttpHeaders;
@@ -55,6 +57,7 @@ import org.springframework.web.socket.messaging.WebSocketStompClient;
 /** 실제로 웹소켓을 연결해, 소식을 받은 뒤 누구 화면에 무엇이 가는지 본다(F-NTF-08-5). */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = "br.screen-signal.enabled=true")
 @Import(TestcontainersConfiguration.class)
+@DirtiesContext(classMode = ClassMode.BEFORE_CLASS) // 다른 시험이 쓰던 서버는 멈췄다 켜지며 신호 구독이 끊겨 있을 수 있다
 class ScreenSignalTest {
 
     private static final String SIGNALS = "/user/queue/signals";
