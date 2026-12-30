@@ -112,6 +112,21 @@ class UserLoggedOutTest {
     }
 
     @Test
+    void 이미_처리한_이벤트가_또_오면_본문이_깨져도_예외_없이_넘긴다() {
+        String eventId = UUID.randomUUID().toString();
+        String endedKey = "{noti:session-ended}:" + loggedOut;
+        listener.on(record(eventId, body(loggedOut)));
+        assertThat(redis.delete(endedKey)).isTrue(); // 또 적는지 보려고 지운다
+
+        for (String body : new String[] {body(loggedOut), "깨진 본문"}) {
+            assertThatCode(() -> listener.on(record(eventId, body))).as(body).doesNotThrowAnyException();
+        }
+
+        assertThat(redis.hasKey(endedKey)).isFalse();
+        assertThat(processed.count()).isEqualTo(1);
+    }
+
+    @Test
     void Valkey에_적지_못하면_처리했다고_남기지_않아_다시_시도한다() {
         ValueOperations<String, String> broken = mock();
         doThrow(new IllegalStateException("Valkey 멈춤")).when(broken).set(anyString(), anyString(), any(Duration.class));
@@ -143,8 +158,12 @@ class UserLoggedOutTest {
     }
 
     private static ConsumerRecord<String, String> record(String body) {
+        return record(UUID.randomUUID().toString(), body);
+    }
+
+    private static ConsumerRecord<String, String> record(String eventId, String body) {
         ConsumerRecord<String, String> record = new ConsumerRecord<>("user-logged-out", 0, 0, "2", body);
-        record.headers().add(EventHeaders.EVENT_ID, UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8));
+        record.headers().add(EventHeaders.EVENT_ID, eventId.getBytes(StandardCharsets.UTF_8));
         return record;
     }
 

@@ -23,10 +23,9 @@ public class UserLoggedOutListener {
     @KafkaListener(topics = "user-logged-out")
     @Transactional
     public void on(ConsumerRecord<String, String> record) {
-        String sessionId = parse(record.value());
         if (processedEvents.firstTime(record)) {
             // TODO(결정필요): Valkey가 답하지 않으면 재시도 뒤 DLT로 보내고, 그 연결은 앱이 끊을 때까지 남는다. 명세에 없다
-            sockets.end(sessionId);
+            sockets.end(parse(record.value()));
         }
     }
 
