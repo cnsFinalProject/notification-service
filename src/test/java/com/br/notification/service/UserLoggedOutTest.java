@@ -66,6 +66,40 @@ class UserLoggedOutTest {
     void clear() {
         notifications.deleteAll();
         processed.deleteAll();
+        loginIs(other);
+    }
+
+    @Test
+    void 로그아웃_소식이_사라져도_지금_로그인이_아닌_연결은_끊는다() throws Exception {
+        CompletableFuture<CloseStatus> old = new CompletableFuture<>();
+        CompletableFuture<CloseStatus> now = new CompletableFuture<>();
+        connect(loggedOut, old);
+        WebSocketSession stays = connect(other, now);
+
+        sockets.closeNotLoggedIn(); // 다른 휴대폰에서 로그인해 번호가 바뀐 경우
+        assertThat(old.get(10, TimeUnit.SECONDS)).isEqualTo(CloseStatus.POLICY_VIOLATION);
+        Thread.sleep(Duration.ofSeconds(1));
+        assertThat(stays.isOpen()).isTrue();
+
+        redis.delete("session:2"); // 로그아웃, 탈퇴, 로그인 만료
+        sockets.closeNotLoggedIn();
+        assertThat(now.get(10, TimeUnit.SECONDS)).isEqualTo(CloseStatus.POLICY_VIOLATION);
+    }
+
+    @Test
+    void 로그인을_확인하지_못하면_연결을_둔다() throws Exception {
+        CompletableFuture<CloseStatus> closed = new CompletableFuture<>();
+        try (WebSocketSession socket = connect(loggedOut, closed)) {
+            doThrow(new IllegalStateException("Valkey 멈춤")).when(redis).opsForHash();
+
+            assertThatCode(sockets::closeNotLoggedIn).doesNotThrowAnyException();
+            Thread.sleep(Duration.ofSeconds(1));
+            assertThat(socket.isOpen()).isTrue();
+
+            reset(redis);
+            sockets.closeNotLoggedIn();
+            assertThat(closed.get(10, TimeUnit.SECONDS)).isEqualTo(CloseStatus.POLICY_VIOLATION);
+        }
     }
 
     @Test
@@ -140,6 +174,7 @@ class UserLoggedOutTest {
     @Test
     void Valkey를_읽지_못해도_연결을_두고_다시_읽히면_끊는다() throws Exception {
         CompletableFuture<CloseStatus> closed = new CompletableFuture<>();
+        loginIs(loggedOut);
         WebSocketSession socket = connect(loggedOut, closed);
         ValueOperations<String, String> broken = mock();
         doThrow(new IllegalStateException("Valkey 멈춤")).when(broken).multiGet(any());
@@ -151,6 +186,11 @@ class UserLoggedOutTest {
         reset(redis);
         listener.on(record(body(loggedOut)));
         assertThat(closed.get(10, TimeUnit.SECONDS)).isEqualTo(CloseStatus.POLICY_VIOLATION);
+    }
+
+    /** user-service가 로그인할 때 적는 값. */
+    private void loginIs(String sessionId) {
+        redis.opsForHash().put("session:2", "sid", sessionId);
     }
 
     private static String body(String sessionId) {

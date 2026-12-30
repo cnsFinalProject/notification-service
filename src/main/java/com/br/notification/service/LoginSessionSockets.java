@@ -32,6 +32,8 @@ public class LoginSessionSockets implements WebSocketHandlerDecoratorFactory {
     private static final String ENDED_KEY = "{noti:session-ended}:";
     /** Valkey와 잠시 끊긴 서버도 다시 이어진 뒤 볼 수 있게 넉넉히 둔다. 끝난 세션 번호는 다시 쓰이지 않는다. */
     private static final Duration KEEP = Duration.ofDays(1);
+    /** user-service가 회원마다 지금 로그인을 적는 해시. 로그아웃, 비밀번호 변경, 탈퇴 때 지운다. */
+    private static final String LOGIN_KEY = "session:";
 
     private final StringRedisTemplate redis;
     private final Map<String, WebSocketSession> open = new ConcurrentHashMap<>();
@@ -57,6 +59,26 @@ public class LoginSessionSockets implements WebSocketHandlerDecoratorFactory {
         for (int i = 0; i < sockets.size(); i++) {
             if (ended.get(i) != null) {
                 close(sockets.get(i));
+            }
+        }
+    }
+
+    /**
+     * 로그아웃 이벤트가 사라져도 연결이 남지 않게, user-service가 적는 지금 로그인과 직접 비교한다(gateway SessionCheck와 같은 값).
+     * shortcut: 연결마다 한 번씩 읽는다, 서버 한 대의 연결이 수천 개가 되면 묶어서 읽는다
+     */
+    @Scheduled(fixedDelayString = "PT30S")
+    void closeNotLoggedIn() {
+        for (WebSocketSession socket : open.values()) {
+            Object current;
+            try {
+                current = redis.opsForHash().get(LOGIN_KEY + socket.getPrincipal().getName(), "sid");
+            } catch (RuntimeException e) {
+                log.warn("지금 로그인을 확인하지 못했다. 30초 뒤 다시 한다: {}", e.toString());
+                return;
+            }
+            if (!socket.getAttributes().get(SESSION_ID).equals(current)) {
+                close(socket);
             }
         }
     }
