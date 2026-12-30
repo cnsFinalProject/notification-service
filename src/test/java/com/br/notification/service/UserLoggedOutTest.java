@@ -1,0 +1,166 @@
+package com.br.notification.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.reset;
+
+import com.br.common.event.EventHeaders;
+import com.br.common.event.ProcessedEventRepository;
+import com.br.notification.TestcontainersConfiguration;
+import com.br.notification.repository.NotificationRepository;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.WebSocketHttpHeaders;
+import org.springframework.web.socket.WebSocketSession;
+import org.springframework.web.socket.client.standard.StandardWebSocketClient;
+import org.springframework.web.socket.handler.TextWebSocketHandler;
+
+/** 로그아웃 이벤트를 받으면 그 세션의 웹소켓만 끊기는지 실제 연결로 본다. */
+@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = "br.screen-signal.enabled=true")
+@Import(TestcontainersConfiguration.class)
+class UserLoggedOutTest {
+
+    @LocalServerPort
+    private int port;
+    @Autowired
+    private UserLoggedOutListener listener;
+    @Autowired
+    private LoginSessionSockets sockets;
+    @Autowired
+    private ProcessedEventRepository processed;
+    @Autowired
+    private NotificationRepository notifications;
+    @Autowired
+    private KafkaTemplate<String, String> kafka;
+    @MockitoSpyBean
+    private StringRedisTemplate redis;
+
+    private final String loggedOut = UUID.randomUUID().toString();
+    private final String other = UUID.randomUUID().toString();
+
+    @BeforeEach
+    void clear() {
+        notifications.deleteAll();
+        processed.deleteAll();
+    }
+
+    @Test
+    void 카프카로_온_로그아웃은_그_세션의_연결만_모두_끊고_알림은_남기지_않는다() throws Exception {
+        CompletableFuture<CloseStatus> closed = new CompletableFuture<>();
+        CompletableFuture<CloseStatus> closedToo = new CompletableFuture<>();
+        connect(loggedOut, closed);
+        connect(loggedOut, closedToo);
+        try (WebSocketSession stays = connect(other, new CompletableFuture<>())) {
+            ProducerRecord<String, String> message = new ProducerRecord<>("user-logged-out", "2", body(loggedOut));
+            message.headers().add(EventHeaders.EVENT_ID, UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8));
+            kafka.send(message);
+
+            assertThat(closed.get(30, TimeUnit.SECONDS)).isEqualTo(CloseStatus.POLICY_VIOLATION);
+            assertThat(closedToo.get(10, TimeUnit.SECONDS)).isEqualTo(CloseStatus.POLICY_VIOLATION);
+            Thread.sleep(Duration.ofSeconds(3)); // 다음 확인까지 지나도 남아 있어야 한다
+            assertThat(stays.isOpen()).isTrue();
+        }
+        assertThat(notifications.count()).isZero();
+    }
+
+    /** gateway 확인을 지난 직후 로그아웃하면 이벤트가 연결보다 먼저 처리될 수 있다. */
+    @Test
+    void 로그아웃이_먼저_처리된_뒤_열린_연결도_끊는다() throws Exception {
+        listener.on(record(body(loggedOut)));
+
+        CompletableFuture<CloseStatus> closed = new CompletableFuture<>();
+        connect(loggedOut, closed);
+
+        assertThat(closed.get(10, TimeUnit.SECONDS)).isEqualTo(CloseStatus.POLICY_VIOLATION);
+    }
+
+    @Test
+    void 세션_번호가_없는_연결은_거절한다() {
+        assertThatThrownBy(() -> connect(null, new CompletableFuture<>())).hasMessageContaining("401");
+    }
+
+    @Test
+    void 잘못된_본문은_다시_시도하지_않는_예외로_알린다() {
+        for (String body : new String[] {"깨진 본문", "{}", "null", "{\"userId\":2,\"sessionId\":\" \"}"}) {
+            assertThatThrownBy(() -> listener.on(record(body))).as(body).isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThat(processed.count()).isZero();
+    }
+
+    @Test
+    void Valkey에_적지_못하면_처리했다고_남기지_않아_다시_시도한다() {
+        ValueOperations<String, String> broken = mock();
+        doThrow(new IllegalStateException("Valkey 멈춤")).when(broken).set(anyString(), anyString(), any(Duration.class));
+        doReturn(broken).when(redis).opsForValue();
+
+        assertThatThrownBy(() -> listener.on(record(body(loggedOut)))).isInstanceOf(IllegalStateException.class);
+
+        assertThat(processed.count()).isZero();
+    }
+
+    @Test
+    void Valkey를_읽지_못해도_연결을_두고_다시_읽히면_끊는다() throws Exception {
+        CompletableFuture<CloseStatus> closed = new CompletableFuture<>();
+        WebSocketSession socket = connect(loggedOut, closed);
+        ValueOperations<String, String> broken = mock();
+        doThrow(new IllegalStateException("Valkey 멈춤")).when(broken).multiGet(any());
+        doReturn(broken).when(redis).opsForValue();
+
+        assertThatCode(sockets::closeEnded).doesNotThrowAnyException();
+        assertThat(socket.isOpen()).isTrue();
+
+        reset(redis);
+        listener.on(record(body(loggedOut)));
+        assertThat(closed.get(10, TimeUnit.SECONDS)).isEqualTo(CloseStatus.POLICY_VIOLATION);
+    }
+
+    private static String body(String sessionId) {
+        return "{\"userId\":2,\"deviceId\":\"device\",\"sessionId\":\"%s\"}".formatted(sessionId);
+    }
+
+    private static ConsumerRecord<String, String> record(String body) {
+        ConsumerRecord<String, String> record = new ConsumerRecord<>("user-logged-out", 0, 0, "2", body);
+        record.headers().add(EventHeaders.EVENT_ID, UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8));
+        return record;
+    }
+
+    private WebSocketSession connect(String sessionId, CompletableFuture<CloseStatus> closed) throws Exception {
+        WebSocketHttpHeaders headers = new WebSocketHttpHeaders();
+        headers.set("X-User-Id", "2");
+        headers.set("X-User-Role", "USER");
+        if (sessionId != null) {
+            headers.set("X-Session-Id", sessionId);
+        }
+        headers.setSecWebSocketProtocol("v12.stomp");
+        return new StandardWebSocketClient().execute(new TextWebSocketHandler() {
+            @Override
+            public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
+                closed.complete(status);
+            }
+        }, headers, URI.create("ws://localhost:" + port + "/ws")).get(10, TimeUnit.SECONDS);
+    }
+}

@@ -1,6 +1,7 @@
 package com.br.notification.config;
 
 import com.br.common.web.GatewayHeaders;
+import com.br.notification.service.LoginSessionSockets;
 import com.br.notification.service.ScreenSignalService;
 import java.security.Principal;
 import java.util.EnumSet;
@@ -26,6 +27,7 @@ import org.springframework.web.socket.WebSocketHandler;
 import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBroker;
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
+import org.springframework.web.socket.config.annotation.WebSocketTransportRegistration;
 import org.springframework.web.socket.server.HandshakeInterceptor;
 import org.springframework.web.socket.server.support.DefaultHandshakeHandler;
 
@@ -38,11 +40,13 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     private static final long[] HEARTBEAT = {10_000, 10_000};
 
     private final TaskScheduler scheduler;
+    private final LoginSessionSockets sockets;
     private final boolean enabled;
 
-    public WebSocketConfig(@Lazy TaskScheduler messageBrokerTaskScheduler,
+    public WebSocketConfig(@Lazy TaskScheduler messageBrokerTaskScheduler, LoginSessionSockets sockets,
             @Value("${br.screen-signal.enabled}") boolean enabled) {
         this.scheduler = messageBrokerTaskScheduler;
+        this.sockets = sockets;
         this.enabled = enabled;
     }
 
@@ -65,7 +69,12 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         registration.interceptors(new ReceiveOnly());
     }
 
-    /** gateway가 토큰을 확인하고 붙인 회원 번호가 있어야 한다. 관리자 번호는 회원 번호와 겹칠 수 있어 받지 않는다. */
+    @Override
+    public void configureWebSocketTransport(WebSocketTransportRegistration registration) {
+        registration.addDecoratorFactory(sockets);
+    }
+
+    /** gateway가 토큰을 확인하고 붙인 회원 번호와 세션 번호가 있어야 한다. 관리자 번호는 회원 번호와 겹칠 수 있어 받지 않는다. */
     private record MemberOnly(boolean enabled) implements HandshakeInterceptor {
 
         @Override
@@ -75,8 +84,11 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                 response.setStatusCode(HttpStatus.NOT_FOUND);
                 return false;
             }
+            String sessionId = request.getHeaders().getFirst(GatewayHeaders.SESSION_ID);
             if (StringUtils.hasText(request.getHeaders().getFirst(GatewayHeaders.USER_ID))
+                    && StringUtils.hasText(sessionId)
                     && "USER".equals(request.getHeaders().getFirst(GatewayHeaders.USER_ROLE))) {
+                attributes.put(LoginSessionSockets.SESSION_ID, sessionId);
                 return true;
             }
             response.setStatusCode(HttpStatus.UNAUTHORIZED);

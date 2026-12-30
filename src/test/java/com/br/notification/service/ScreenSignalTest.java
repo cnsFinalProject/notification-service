@@ -224,6 +224,7 @@ class ScreenSignalTest {
         WebSocketHttpHeaders headers = new WebSocketHttpHeaders();
         headers.set("X-User-Id", "2");
         headers.set("X-User-Role", "USER");
+        headers.set("X-Session-Id", "attacker");
         headers.setSecWebSocketProtocol("v12.stomp");
         try (WebSocketSession attacker = new StandardWebSocketClient().execute(new TextWebSocketHandler(), headers,
                 URI.create("ws://localhost:" + port + "/ws")).get(10, TimeUnit.SECONDS)) {
@@ -280,6 +281,7 @@ class ScreenSignalTest {
         WebSocketHttpHeaders headers = new WebSocketHttpHeaders();
         // 앱은 gateway 주소를 Origin으로 붙인다
         headers.setOrigin("https://gateway.example.com");
+        headers.set("X-Session-Id", "session-" + memberId);
         if (memberId != null) {
             headers.set("X-User-Id", memberId);
         }
