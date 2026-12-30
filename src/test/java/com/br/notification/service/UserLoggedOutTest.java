@@ -14,7 +14,6 @@ import com.br.common.event.EventHeaders;
 import com.br.common.event.ProcessedEventRepository;
 import com.br.notification.TestcontainersConfiguration;
 import com.br.notification.repository.NotificationRepository;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
@@ -39,10 +38,7 @@ import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.web.socket.CloseStatus;
-import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.WebSocketSession;
-import org.springframework.web.socket.client.standard.StandardWebSocketClient;
-import org.springframework.web.socket.handler.TextWebSocketHandler;
 
 /** 로그아웃 이벤트를 받으면 그 세션의 웹소켓만 끊기는지 실제 연결로 본다. */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = "br.screen-signal.enabled=true")
@@ -266,18 +262,6 @@ class UserLoggedOutTest {
     }
 
     private WebSocketSession connect(String sessionId, CompletableFuture<CloseStatus> closed) throws Exception {
-        WebSocketHttpHeaders headers = new WebSocketHttpHeaders();
-        headers.set("X-User-Id", "2");
-        headers.set("X-User-Role", "USER");
-        if (sessionId != null) {
-            headers.set("X-Session-Id", sessionId);
-        }
-        headers.setSecWebSocketProtocol("v12.stomp");
-        return new StandardWebSocketClient().execute(new TextWebSocketHandler() {
-            @Override
-            public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
-                closed.complete(status);
-            }
-        }, headers, URI.create("ws://localhost:" + port + "/ws")).get(10, TimeUnit.SECONDS);
+        return TestSocket.connect(port, sessionId, closed);
     }
 }
