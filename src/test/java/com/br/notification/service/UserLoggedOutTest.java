@@ -17,9 +17,13 @@ import com.br.notification.repository.NotificationRepository;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
+import java.util.Properties;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import org.apache.kafka.clients.consumer.Consumer;
+import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,6 +35,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.web.socket.CloseStatus;
@@ -56,6 +61,8 @@ class UserLoggedOutTest {
     private NotificationRepository notifications;
     @Autowired
     private KafkaTemplate<String, String> kafka;
+    @Autowired
+    private ConsumerFactory<?, ?> consumers;
     @MockitoSpyBean
     private StringRedisTemplate redis;
 
@@ -66,12 +73,73 @@ class UserLoggedOutTest {
     void clear() {
         notifications.deleteAll();
         processed.deleteAll();
+        loginIs(other);
+    }
+
+    @Test
+    void 로그아웃_소식이_사라져도_지금_로그인이_아닌_연결은_끊는다() throws Exception {
+        CompletableFuture<CloseStatus> old = new CompletableFuture<>();
+        CompletableFuture<CloseStatus> now = new CompletableFuture<>();
+        connect(loggedOut, old);
+        WebSocketSession stays = connect(other, now);
+
+        sockets.closeNotLoggedIn(); // 다른 휴대폰에서 로그인해 번호가 바뀐 경우
+        assertThat(old.get(10, TimeUnit.SECONDS)).isEqualTo(CloseStatus.POLICY_VIOLATION);
+        Thread.sleep(Duration.ofSeconds(1));
+        assertThat(stays.isOpen()).isTrue();
+
+        redis.delete("session:2"); // 로그아웃, 탈퇴, 로그인 만료
+        sockets.closeNotLoggedIn();
+        assertThat(now.get(10, TimeUnit.SECONDS)).isEqualTo(CloseStatus.POLICY_VIOLATION);
+    }
+
+    @Test
+    void 로그인을_확인하지_못하면_연결을_둔다() throws Exception {
+        CompletableFuture<CloseStatus> closed = new CompletableFuture<>();
+        loginCannotBeRead();
+        try (WebSocketSession socket = connect(loggedOut, closed)) {
+            assertThatCode(sockets::closeNotLoggedIn).doesNotThrowAnyException();
+            Thread.sleep(Duration.ofSeconds(1));
+            assertThat(socket.isOpen()).isTrue();
+
+            reset(redis);
+            sockets.closeNotLoggedIn();
+            assertThat(closed.get(10, TimeUnit.SECONDS)).isEqualTo(CloseStatus.POLICY_VIOLATION);
+        }
+    }
+
+    /** Valkey가 멈춰 로그아웃을 적지 못한 경우. DLT의 이벤트를 다시 처리하지 않아도 복구 뒤에 끊겨야 한다. */
+    @Test
+    void 로그아웃이_DLT로_가도_Valkey가_복구되면_옛_연결만_끊는다() throws Exception {
+        CompletableFuture<CloseStatus> old = new CompletableFuture<>();
+        loginIs(loggedOut);
+        WebSocketSession oldSocket = connect(loggedOut, old);
+        doThrow(new IllegalStateException("Valkey 멈춤")).when(redis).opsForValue();
+        loginCannotBeRead();
+
+        String eventId = UUID.randomUUID().toString();
+        ProducerRecord<String, String> message = new ProducerRecord<>("user-logged-out", "2", body(loggedOut));
+        message.headers().add(EventHeaders.EVENT_ID, eventId.getBytes(StandardCharsets.UTF_8));
+        kafka.send(message);
+        assertThat(arrivedAtDlt(eventId)).isTrue();
+        assertThat(oldSocket.isOpen()).isTrue();
+
+        reset(redis);
+        assertThat(redis.hasKey("{noti:session-ended}:" + loggedOut)).isFalse();
+        loginIs(other);
+        try (WebSocketSession stays = connect(other, new CompletableFuture<>())) {
+            sockets.closeNotLoggedIn();
+            assertThat(old.get(10, TimeUnit.SECONDS)).isEqualTo(CloseStatus.POLICY_VIOLATION);
+            Thread.sleep(Duration.ofSeconds(3));
+            assertThat(stays.isOpen()).isTrue();
+        }
     }
 
     @Test
     void 카프카로_온_로그아웃은_그_세션의_연결만_모두_끊고_알림은_남기지_않는다() throws Exception {
         CompletableFuture<CloseStatus> closed = new CompletableFuture<>();
         CompletableFuture<CloseStatus> closedToo = new CompletableFuture<>();
+        loginCannotBeRead(); // 30초 확인이 대신 끊지 않게 한다
         connect(loggedOut, closed);
         connect(loggedOut, closedToo);
         try (WebSocketSession stays = connect(other, new CompletableFuture<>())) {
@@ -90,6 +158,7 @@ class UserLoggedOutTest {
     /** gateway 확인을 지난 직후 로그아웃하면 이벤트가 연결보다 먼저 처리될 수 있다. */
     @Test
     void 로그아웃이_먼저_처리된_뒤_열린_연결도_끊는다() throws Exception {
+        loginCannotBeRead(); // 30초 확인이 대신 끊지 않게 한다
         listener.on(record(body(loggedOut)));
 
         CompletableFuture<CloseStatus> closed = new CompletableFuture<>();
@@ -140,6 +209,7 @@ class UserLoggedOutTest {
     @Test
     void Valkey를_읽지_못해도_연결을_두고_다시_읽히면_끊는다() throws Exception {
         CompletableFuture<CloseStatus> closed = new CompletableFuture<>();
+        loginIs(loggedOut);
         WebSocketSession socket = connect(loggedOut, closed);
         ValueOperations<String, String> broken = mock();
         doThrow(new IllegalStateException("Valkey 멈춤")).when(broken).multiGet(any());
@@ -151,6 +221,34 @@ class UserLoggedOutTest {
         reset(redis);
         listener.on(record(body(loggedOut)));
         assertThat(closed.get(10, TimeUnit.SECONDS)).isEqualTo(CloseStatus.POLICY_VIOLATION);
+    }
+
+    private boolean arrivedAtDlt(String eventId) {
+        Properties fromStart = new Properties();
+        fromStart.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+        fromStart.put(ConsumerConfig.METADATA_MAX_AGE_CONFIG, "1000"); // 토픽이 나중에 생겨도 바로 찾는다
+        try (Consumer<?, ?> dlt = consumers.createConsumer("dlt-" + eventId, null, null, fromStart)) {
+            dlt.subscribe(List.of("user-logged-out.DLT"));
+            long until = System.nanoTime() + Duration.ofSeconds(60).toNanos();
+            while (System.nanoTime() < until) {
+                for (ConsumerRecord<?, ?> record : dlt.poll(Duration.ofSeconds(1))) {
+                    if (eventId.equals(new String(record.headers().lastHeader(EventHeaders.EVENT_ID).value(),
+                            StandardCharsets.UTF_8))) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+    }
+
+    /** user-service가 로그인할 때 적는 값. */
+    private void loginIs(String sessionId) {
+        redis.opsForHash().put("session:2", "sid", sessionId);
+    }
+
+    private void loginCannotBeRead() {
+        doThrow(new IllegalStateException("Valkey 멈춤")).when(redis).opsForHash();
     }
 
     private static String body(String sessionId) {

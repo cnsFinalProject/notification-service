@@ -225,6 +225,7 @@ class ScreenSignalTest {
         headers.set("X-User-Id", "2");
         headers.set("X-User-Role", "USER");
         headers.set("X-Session-Id", "attacker");
+        redis.opsForHash().put("session:2", "sid", "attacker");
         headers.setSecWebSocketProtocol("v12.stomp");
         try (WebSocketSession attacker = new StandardWebSocketClient().execute(new TextWebSocketHandler(), headers,
                 URI.create("ws://localhost:" + port + "/ws")).get(10, TimeUnit.SECONDS)) {
@@ -284,6 +285,7 @@ class ScreenSignalTest {
         headers.set("X-Session-Id", "session-" + memberId);
         if (memberId != null) {
             headers.set("X-User-Id", memberId);
+            redis.opsForHash().put("session:" + memberId, "sid", "session-" + memberId);
         }
         if (role != null) {
             headers.set("X-User-Role", role);
